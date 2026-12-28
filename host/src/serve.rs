@@ -21,7 +21,11 @@ pub unsafe fn back<T: FromRawFd>(s: &str) -> Option<T> { Some(T::from_raw_fd(s.p
 pub unsafe fn back<T: FromRawSocket>(s: &str) -> Option<T> { Some(T::from_raw_socket(crate::os::sock::adopt(s.parse().ok()?) as _)) }
 
 /// `data`: the storage folder, for files that are dropped on the page. `open`: an app that came that way.
-pub struct Serve { l: TcpListener, c: Option<Client>, pub data: String, pub open: Option<String> }
+pub struct Serve { l: TcpListener, c: Option<Client>, pub data: String, pub open: Option<String>, token: String }
+/// A dropped file may not be bigger than this: the page is for apps and downloads, not for filling the disk
+const GIFT_MAX: u64 = 1 << 30;
+/// Does the request target carry the token that --serve-token asked for? No token asked: everybody local may look, as before
+fn token_ok(target: &str, token: &str) -> bool { token.is_empty() || target.split_once('?').map_or(false, |(_, q)| q.split('&').any(|p| p.strip_prefix("token=") == Some(token))) }
 /// A file on its way in: what is there so far, where it goes, and how many bytes are missing
 struct Gift { f: std::fs::File, part: String, dir: String, name: String, left: u64 }
 /// `busy`: so many parts of the picture are on their way to the window; `new`: it has not got any yet
@@ -47,7 +51,7 @@ impl Client {
         true
     }
     /// Answers plain requests and turns one into a web socket.
-    fn hello(&mut self) -> bool {
+    fn hello(&mut self, token: &str) -> bool {
         let e = match self.inp.windows(4).position(|w| w == b"\r\n\r\n") { Some(e) => e, None => return self.inp.len() < 16384 };
         let q = String::from_utf8_lossy(&self.inp[..e]).into_owned();
         self.inp.drain(..e + 4);
@@ -55,12 +59,13 @@ impl Client {
         let host = get("Host");
         // only pages of this very server may look at the screen
         let local = matches!(host.rsplit_once(':').map_or(host.as_str(), |x| x.0), "localhost" | "127.0.0.1" | "[::1]");
-        if local && q.starts_with("GET /ws ") && get("Origin") == format!("http://{host}") {
+        let target = q.split(' ').nth(1).unwrap_or("");
+        if local && token_ok(target, token) && target.starts_with("/ws") && q.starts_with("GET ") && get("Origin") == format!("http://{host}") {
             let k = b64(&sha1(format!("{}258EAFA5-E914-47DA-95CA-C5AB0DC85B11", get("Sec-WebSocket-Key")).as_bytes()));
             self.out.extend(format!("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {k}\r\n\r\n").bytes());
             self.up = true;
         } else {
-            let (st, b) = if local && q.starts_with("GET / ") { ("200 OK", lang::page(include_str!("serve.html"))) } else { ("404 Not Found", String::new()) };
+            let (st, b) = if local && token_ok(target, token) && (target == "/" || target.starts_with("/?")) && q.starts_with("GET ") { ("200 OK", lang::page(include_str!("serve.html"))) } else { ("404 Not Found", String::new()) };
             self.out.extend(format!("HTTP/1.1 {st}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nCache-Control: no-store\r\n\r\n{b}", b.len()).bytes());
         }
         true
@@ -78,6 +83,7 @@ impl Client {
 }
 impl Gift {
     fn new(data: &str, size: u64, name: &str) -> Option<Gift> {
+        if size > GIFT_MAX { return None; }
         let n: String = name.chars().map(|c| if c < ' ' || "/\\:*?\"<>|".contains(c) { '_' } else { c }).collect();
         let n = n.trim().trim_start_matches('.').to_string();
         if n.is_empty() { return None; }
@@ -100,10 +106,10 @@ impl Gift {
     }
 }
 impl Serve {
-    pub fn new(port: u16) -> Result<Serve, String> { let l = TcpListener::bind((Ipv4Addr::LOCALHOST, port)).map_err(|e| format!("port {port}: {e}"))?; let _ = l.set_nonblocking(true); Ok(Serve { l, c: None, data: String::new(), open: None }) }
+    pub fn new(port: u16, token: &str) -> Result<Serve, String> { let l = TcpListener::bind((Ipv4Addr::LOCALHOST, port)).map_err(|e| format!("port {port}: {e}"))?; let _ = l.set_nonblocking(true); Ok(Serve { l, c: None, data: String::new(), open: None, token: token.into() }) }
     /// Descriptors for `resume`, which keep the window connected over the change to another app.
     pub fn keep(&self) -> Option<String> { let f = |s: Sock| { crate::os::inherit(s); s.to_string() }; let mut s = f(raw(&self.l)); if let Some(c) = &self.c { if c.up && c.out.is_empty() { s += &format!(",{},{}", f(raw(&c.s)), c.sound as i32); } } Some(s) }
-    pub fn resume(s: &str) -> Option<Serve> { let v: Vec<&str> = s.split(',').collect(); unsafe { let l: TcpListener = back(v.first()?)?; let _ = l.set_nonblocking(true); crate::os::sock::alone(raw(&l)); Some(Serve { data: String::new(), open: None, l, c: v.get(1).and_then(|f| back(f)).map(|f| { crate::os::sock::alone(raw(&f)); let mut c = Client::new(f, true); c.sound = v.get(2) == Some(&"1"); c }) }) } }
+    pub fn resume(s: &str, token: &str) -> Option<Serve> { let v: Vec<&str> = s.split(',').collect(); unsafe { let l: TcpListener = back(v.first()?)?; let _ = l.set_nonblocking(true); crate::os::sock::alone(raw(&l)); Some(Serve { data: String::new(), open: None, token: token.into(), l, c: v.get(1).and_then(|f| back(f)).map(|f| { crate::os::sock::alone(raw(&f)); let mut c = Client::new(f, true); c.sound = v.get(2) == Some(&"1"); c }) }) } }
     /// Sleep until something happens on a socket, at most `ns`.
     pub fn sleep(&self, ns: u64, more: Vec<(crate::os::sock::Sock, bool)>) {
         let mut l = more;
@@ -124,7 +130,7 @@ impl Serve {
             let s = match self.l.accept() { Ok(x) => x.0, Err(_) => break };
             // a page load is answered at once and does not take the window away
             let mut n = Client::new(s, false);
-            for _ in 0..200 { if !n.flow() { break; } if !n.up && !n.hello() { break; } if n.up || n.out.is_empty() && n.inp.is_empty() && { std::thread::sleep(std::time::Duration::from_millis(1)); false } { break; } }
+            for _ in 0..200 { if !n.flow() { break; } if !n.up && !n.hello(&self.token.clone()) { break; } if n.up || n.out.is_empty() && n.inp.is_empty() && { std::thread::sleep(std::time::Duration::from_millis(1)); false } { break; } }
             if n.up { self.c = Some(n); }
         }
         let c = match &mut self.c { Some(c) => c, None => return };
@@ -176,5 +182,19 @@ impl Serve {
         // what the system does not take at once would have to stay here: rather wait a moment
         for _ in 0..50 { if !c.flow() || c.out.len() < 128 << 10 { break; } crate::os::sock::wait(&[(raw(&c.s), true)], 4_000_000); }
         if c.out.is_empty() { c.out = vec![]; }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::token_ok;
+    #[test]
+    fn token() {
+        assert!(token_ok("/", ""));
+        assert!(token_ok("/?token=abc", "abc"));
+        assert!(token_ok("/ws?x=1&token=abc", "abc"));
+        assert!(!token_ok("/", "abc"));
+        assert!(!token_ok("/?token=abcd", "abc"));
+        assert!(!token_ok("/?token=", "abc"));
     }
 }
