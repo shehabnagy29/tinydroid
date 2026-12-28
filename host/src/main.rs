@@ -211,7 +211,7 @@ const HELP: &str = "  --serve PORT     show the screen at http://localhost:PORT
   --console        a shell of the device, for commands such as fps, rate, game, rotate, pm, am, input (help lists them)
   --size WxH --dpi N --locale id-ID --565
   --sys DIR --data DIR     system image and storage
-  --script \"...\"  headless: wait ms; tap x y; swipe x y x y ms; key n; text s; rotate 0|1; shot f.png; mem.
+  --script \"...\"  headless: wait ms; tap x y; tap-text s; tap-id s; wait-text [ms] s; assert-text s; swipe x y x y ms; key n; text s; rotate 0|1; shot f.png; mem.
                    What touches or reads an app (tap, swipe, key, text ...) works for apps under development (android:debuggable)
   --log 2..7       least important message to print";
 struct Opt { link: Option<String>, speaks: Option<String>, console: bool, #[cfg(windows)] window: bool, #[cfg(windows)] from: isize, #[cfg(windows)] died: Option<String>, #[cfg(windows)] rose: Option<u32>, nopack: bool, program: bool, adb: Option<u16>, afds: Option<String>, serve: Option<u16>, serve_token: String, fds: Option<String>, proxy: Option<String>, apk: String, apps: Vec<String>, open: Option<String>, age: f64, share: String, script: String, cfg: Config, trace: u32, sys: String, data: String, dex: String, quiet: i32, stats: bool }
@@ -491,6 +491,8 @@ fn run(mut o: Opt, raw: Vec<String>) -> Result<(), String> {
     let drawn = std::cell::RefCell::new(String::new());
     // where one could tap, for "roam"
     let spots = std::cell::RefCell::new(String::new());
+    // where Look.find saw the text or id a script asked for: "found x,y" or "found none"
+    let found = std::cell::RefCell::new(String::new());
     let mut opened: Option<Vec<u32>> = None;
     // when the first of them was there, and the work until then
     let first = std::cell::Cell::new((0u64, 0u64));
@@ -502,7 +504,7 @@ fn run(mut o: Opt, raw: Vec<String>) -> Result<(), String> {
             link::turn(m, &o.data);
             one::look(m);
             for e in m.events() {
-                if let Event::Other(s) = &e { if s.starts_with("spots ") { *spots.borrow_mut() = s.clone(); continue; } }
+                if let Event::Other(s) = &e { if s.starts_with("spots ") { *spots.borrow_mut() = s.clone(); continue; } if s.starts_with("found ") { *found.borrow_mut() = s.clone(); continue; } }
                 println!("{:7.3} {:?}", t0.elapsed().as_secs_f64(), e);
                 if let Event::Drawn(n) = &e { fell(m, None); drawn.borrow_mut().push_str(n); if first.get().1 == 0 { first.set((m.vm.host.now(), os::spent())); } }
                 let to = match e { Event::Home => String::new(), Event::Open(x) => x, Event::Crash(_) => { tally::crashed(); continue; } _ => continue };
@@ -568,6 +570,26 @@ fn run(mut o: Opt, raw: Vec<String>) -> Result<(), String> {
             // until a window with this in its name has been drawn, or so many ms
             "until" => { let e = m.vm.host.now() + f(2).max(1000.) as u64 * 1_000_000; while m.vm.host.now() < e && !drawn.borrow().contains(w[1]) { run_for(&mut m, 50, false); } drawn.borrow_mut().clear(); }
             "tap" => { hand!().touch(0, f(1), f(2)); run_for(&mut m, 60, false); hand!().touch(1, f(1), f(2)); run_for(&mut m, 300, false); }
+            // by what a person reads, not by where it stands: the view tree is asked again and again until it is there (tap-text Favorites, tap-id search_box)
+            "tap-text" | "tap-id" | "wait-text" | "assert-text" => {
+                hand!();
+                let (kind, rest) = if w[0] == "tap-id" { ("id", c[7..].trim()) } else { ("text", c[w[0].len()..].trim()) };
+                let (ms, want) = match rest.split_once(' ') { Some((n, s)) if w[0] == "wait-text" && n.parse::<u64>().is_ok() => (n.parse::<u64>().unwrap(), s.trim()), _ => (if w[0] == "assert-text" { 2000 } else { 10000 }, rest) };
+                let mut hit: Option<(f32, f32)> = None;
+                let mut waited = 0u64;
+                while hit.is_none() && waited <= ms {
+                    *found.borrow_mut() = String::new();
+                    m.tell("Ltinydroid/Look;", "find(Ljava/lang/String;)V", &format!("{kind}\n{want}"));
+                    run_for(&mut m, 200, false);
+                    waited += 200;
+                    if let Some((x, y)) = found.borrow().strip_prefix("found ").and_then(|s| s.split_once(',')) { hit = Some((x.parse().unwrap_or(0.), y.parse().unwrap_or(0.))); }
+                }
+                match (w[0], hit) {
+                    ("tap-text" | "tap-id", Some((x, y))) => { println!("{:7.3} {} {want:?} at {x},{y}", t0.elapsed().as_secs_f64(), w[0]); hand!().touch(0, x, y); run_for(&mut m, 60, false); hand!().touch(1, x, y); run_for(&mut m, 300, false); }
+                    (_, Some(_)) => println!("{:7.3} {} {want:?} ok", t0.elapsed().as_secs_f64(), w[0]),
+                    _ => { leave(&mut m); return Err(format!("{}: {want:?} not on the screen after {ms} ms", w[0])); }
+                }
+            }
             "press" => { hand!().touch(0, f(1), f(2)); run_for(&mut m, f(3) as u64, false); }
             // how long until the picture of a finger that comes at any moment is there, whatever the device does just then: "finger <many> <x y> <x y> <from> <to>": a tap on the
             // first place gives it work, `from` to `to` ms later one comes to the second

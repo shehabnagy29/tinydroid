@@ -44,6 +44,47 @@ final class Look {
         for (int i = 0; i < n.getChildCount(); i++) { int k = android.view.accessibility.AccessibilityNodeInfo.getVirtualDescendantId(n.getChildId(i)); if (k != android.view.accessibility.AccessibilityNodeProvider.HOST_VIEW_ID) node(p, k, deep + 1, r, s); }
         n.recycle();
     }
+    /** Where a view with this text (or content description), or this resource id, is in the window in front: "found x,y", or "found none".
+        For the script commands tap-text, tap-id, wait-text and assert-text. The question is "text\nwhat" or "id\nwhat". */
+    static void find(String q) {
+        int nl = q.indexOf('\n');
+        String kind = nl < 0 ? "text" : q.substring(0, nl), want = (nl < 0 ? q : q.substring(nl + 1)).toLowerCase(java.util.Locale.ROOT);
+        WindowManagerGlobal g = WindowManagerGlobal.getInstance();
+        String[] n = g.getViewRootNames();
+        int[] hit = null;
+        for (int i = n.length - 1; i >= 0 && hit == null; i--) {
+            View v = g.getRootView(n[i]);
+            if (v == null || !(v.getLayoutParams() instanceof WindowManager.LayoutParams) || (((WindowManager.LayoutParams) v.getLayoutParams()).flags & (WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE | WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)) != 0) continue;
+            int[] at = new int[2];
+            v.getLocationOnScreen(at);
+            hit = seek(v, at, new Rect(), kind, want);
+        }
+        Sys.host(hit == null ? "found none" : "found " + hit[0] + "," + hit[1]);
+    }
+    private static boolean says(CharSequence s, String want) { return s != null && s.toString().toLowerCase(java.util.Locale.ROOT).contains(want); }
+    private static int[] seek(View v, int[] at, Rect r, String kind, String want) {
+        if (v.getVisibility() != View.VISIBLE || v.getAlpha() == 0) return null;
+        boolean yes = false;
+        if (kind.equals("id")) {
+            if (v.getId() > 0) try { yes = v.getResources().getResourceEntryName(v.getId()).toLowerCase(java.util.Locale.ROOT).contains(want); } catch (Exception e) { }
+        } else yes = says(v.getContentDescription(), want) || v instanceof TextView && says(((TextView) v).getText(), want);
+        if (yes && v.getGlobalVisibleRect(r)) return new int[] { at[0] + r.centerX(), at[1] + r.centerY() };
+        android.view.accessibility.AccessibilityNodeProvider p = v.getAccessibilityNodeProvider();
+        if (p != null) { int[] h = seekNode(p, android.view.accessibility.AccessibilityNodeProvider.HOST_VIEW_ID, 0, r, kind, want); if (h != null) return h; }
+        if (v instanceof ViewGroup) for (int i = 0; i < ((ViewGroup) v).getChildCount(); i++) { int[] h = seek(((ViewGroup) v).getChildAt(i), at, r, kind, want); if (h != null) return h; }
+        return null;
+    }
+    private static int[] seekNode(android.view.accessibility.AccessibilityNodeProvider p, int id, int deep, Rect r, String kind, String want) {
+        android.view.accessibility.AccessibilityNodeInfo n = deep > 60 ? null : p.createAccessibilityNodeInfo(id);
+        if (n == null) return null;
+        int[] hit = null;
+        boolean yes = kind.equals("id") ? says(n.getViewIdResourceName(), want) : says(n.getText(), want) || says(n.getContentDescription(), want);
+        n.getBoundsInScreen(r);
+        if (id != android.view.accessibility.AccessibilityNodeProvider.HOST_VIEW_ID && yes && n.isVisibleToUser() && !r.isEmpty()) hit = new int[] { r.centerX(), r.centerY() };
+        for (int i = 0; hit == null && i < n.getChildCount(); i++) { int k = android.view.accessibility.AccessibilityNodeInfo.getVirtualDescendantId(n.getChildId(i)); if (k != android.view.accessibility.AccessibilityNodeProvider.HOST_VIEW_ID) hit = seekNode(p, k, deep + 1, r, kind, want); }
+        n.recycle();
+        return hit;
+    }
     /** Does the activity in front show nothing but one view that draws for itself? */
     static boolean alone() {
         Atm.Act a = Atm.get().resumed;
