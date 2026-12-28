@@ -250,11 +250,15 @@ public abstract class Pm extends IPackageManager.Stub {
     /** With a SIM card this is a phone, without one a tablet: apps that want a number ask for it. */
     private static final String[] PHONE = { "android.hardware.telephony", "android.hardware.telephony.gsm" };
     private static boolean phone() { return "READY".equals(android.os.SystemProperties.get("gsm.sim.state")); }
-    public boolean hasSystemFeature(String f, int v) { for (String s : FEATURES) if (s.equals(f)) return true; return (PHONE[0].equals(f) || PHONE[1].equals(f)) && phone() || f.equals(PackageManager.FEATURE_WEBVIEW) && WebEngine.able(); }
+    /** A television, when --tv said so: leanback apps ask for these before they show anything */
+    static boolean tv() { return "1".equals(android.os.SystemProperties.get("tinydroid.tv")); }
+    private static final String[] TV = { "android.software.leanback", "android.hardware.type.television", "android.software.leanback_only" };
+    public boolean hasSystemFeature(String f, int v) { for (String s : FEATURES) if (s.equals(f)) return true; for (String s : TV) if (s.equals(f)) return tv(); return (PHONE[0].equals(f) || PHONE[1].equals(f)) && phone() || f.equals(PackageManager.FEATURE_WEBVIEW) && WebEngine.able(); }
     public ParceledListSlice getSystemAvailableFeatures() {
         ArrayList<FeatureInfo> l = new ArrayList<>();
         ArrayList<String> n = new ArrayList<>(Arrays.asList(FEATURES));
         if (phone()) Collections.addAll(n, PHONE);
+        if (tv()) Collections.addAll(n, TV);
         if (WebEngine.able()) n.add(PackageManager.FEATURE_WEBVIEW);
         for (String s : n) { FeatureInfo f = new FeatureInfo(); f.name = s; l.add(f); }
         FeatureInfo gl = new FeatureInfo(); gl.reqGlEsVersion = 0x30000; l.add(gl);

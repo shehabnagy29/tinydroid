@@ -73,7 +73,7 @@ final class Small {
     }
     /** An ordinary device, dark or light as the app sees it. */
     public abstract static class Modes extends IUiModeManager.Stub {
-        public int getCurrentModeType() { return Configuration.UI_MODE_TYPE_NORMAL; }
+        public int getCurrentModeType() { return "1".equals(android.os.SystemProperties.get("tinydroid.tv")) ? Configuration.UI_MODE_TYPE_TELEVISION : Configuration.UI_MODE_TYPE_NORMAL; }
         public int getNightMode() { return Boot.config().isNightModeActive() ? UiModeManager.MODE_NIGHT_YES : UiModeManager.MODE_NIGHT_NO; }
     }
     /**

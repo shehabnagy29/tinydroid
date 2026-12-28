@@ -65,7 +65,7 @@ const key = (k, m) => { say(`k 0 ${k} ${m || 0}`); say(`k 1 ${k} ${m || 0}`); };
 for (const b of document.querySelectorAll('[data-k]')) b.onclick = () => key(+b.dataset.k);
 const K = { Backspace: 67, Enter: 66, Tab: 61, Escape: 4, ArrowUp: 19, ArrowDown: 20, ArrowLeft: 21, ArrowRight: 22, Delete: 112, Home: 122, End: 123 };
 // without a text to write, letters are the keys of a keyboard: down and up, as games want them
-const G = { Space: 62, ShiftLeft: 59, ShiftRight: 60, ControlLeft: 113, ArrowUp: 19, ArrowDown: 20, ArrowLeft: 21, ArrowRight: 22, Enter: 66 };
+const G = { Space: 62, ShiftLeft: 59, ShiftRight: 60, ControlLeft: 113, ArrowUp: 19, ArrowDown: 20, ArrowLeft: 21, ArrowRight: 22, Enter: 66, NumpadEnter: 66, MediaPlayPause: 85, MediaStop: 86, MediaTrackNext: 87, MediaTrackPrevious: 88, MediaRewind: 89, MediaFastForward: 90, PageUp: 92, PageDown: 93 };
 const code = e => /^Key[A-Z]$/.test(e.code) ? e.code.charCodeAt(3) - 65 + 29 : /^Digit\d$/.test(e.code) ? +e.code[5] + 7 : G[e.code];
 const ku = e => { const k = code(e); if (!typing && k && e.target !== $('t')) { e.preventDefault(); say(`k 1 ${k} ${e.shiftKey ? 1 : 0}`); } };
 const kd = e => { if (e.key === 'F10') { e.preventDefault(); say('meter'); return; } if (e.metaKey || e.altKey || e.isComposing || e.ctrlKey && e.code !== 'ControlLeft') return; const g = code(e); if (!typing && g && e.target !== $('t')) { e.preventDefault(); say(`k 0 ${g} ${e.shiftKey ? 1 : 0}`); return; } if (K[e.key]) { e.preventDefault(); key(K[e.key], e.shiftKey ? 1 : 0); $('t').value = last = ''; } else if (e.key.length === 1 && e.target !== $('t')) { e.preventDefault(); say('x ' + e.key); } };
