@@ -4,7 +4,6 @@ import android.location.Criteria;
 import android.location.ILocationListener;
 import android.location.ILocationManager;
 import android.location.Location;
-import android.location.LocationProvider;
 import android.location.LocationRequest;
 import android.os.Bundle;
 import android.os.SystemClock;
@@ -30,7 +29,7 @@ public abstract class Geo extends ILocationManager.Stub {
         try { at = v.length >= 2 && !v[0].isEmpty() ? new double[] { Double.parseDouble(v[0]), Double.parseDouble(v[1]), v.length > 2 ? Double.parseDouble(v[2]) : 0 } : null; }
         catch (NumberFormatException e) { at = null; }
         Location l = here();
-        if (l != null) for (ILocationListener e : ears) try { e.onLocationChanged(java.util.Collections.singletonList(l)); } catch (Exception x) { }
+        if (l != null) for (ILocationListener e : ears) try { e.onLocationChanged(l); } catch (Exception x) { }
     }
 
     private static Location here() {
@@ -45,16 +44,17 @@ public abstract class Geo extends ILocationManager.Stub {
         return l;
     }
 
-    @Override public Location getLastLocation(LocationRequest request, String packageName) { return here(); }
+    @Override public Location getLastLocation(LocationRequest request, String packageName, String attributionTag) { return here(); }
+    @Override public boolean getCurrentLocation(LocationRequest request, android.os.ICancellationSignal cancellationSignal, ILocationListener listener, String packageName, String attributionTag, String listenerId) { Location l = here(); if (l != null && listener != null) try { listener.onLocationChanged(l); } catch (Exception e) { } return l != null; }
     @Override public void requestLocationUpdates(LocationRequest request, ILocationListener listener, android.app.PendingIntent intent, String packageName, String attributionTag, String listenerId) {
         if (listener != null && !ears.contains(listener)) ears.add(listener);
         Location l = here();
-        if (l != null && listener != null) try { listener.onLocationChanged(java.util.Collections.singletonList(l)); } catch (Exception e) { }
+        if (l != null && listener != null) try { listener.onLocationChanged(l); } catch (Exception e) { }
     }
-    @Override public void removeUpdates(ILocationListener listener, android.app.PendingIntent intent, String packageName) { ears.remove(listener); }
+    @Override public void removeUpdates(ILocationListener listener, android.app.PendingIntent intent) { ears.remove(listener); }
     @Override public List<String> getProviders(Criteria criteria, boolean enabledOnly) { return new ArrayList<>(java.util.Arrays.asList("gps", "network", "passive")); }
     @Override public String getBestProvider(Criteria criteria, boolean enabledOnly) { return "gps"; }
-    @Override public LocationProvider getProvider(String name) { return "gps".equals(name) || "network".equals(name) || "passive".equals(name) ? new LocationProvider(name, null) : null; }
-    @Override public boolean isProviderEnabled(String provider) { return at != null && ("gps".equals(provider) || "network".equals(provider) || "passive".equals(provider)); }
-    @Override public boolean isLocationEnabled() { return at != null; }
+    @Override public java.util.List<String> getAllProviders() { return new ArrayList<>(java.util.Arrays.asList("gps", "network", "passive")); }
+    @Override public boolean isProviderEnabledForUser(String provider, int userId) { return at != null && ("gps".equals(provider) || "network".equals(provider) || "passive".equals(provider)); }
+    @Override public boolean isLocationEnabledForUser(int userId) { return at != null; }
 }
