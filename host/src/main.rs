@@ -268,7 +268,7 @@ fn main() {
             "--console" => { o.console = true; i -= 1; }
             "--game" | "--no-game" => { o.cfg.props.push(("tinydroid.game".into(), if a[i - 2] == "--game" { "on" } else { "off" }.into())); i -= 1; }
             "--landscape" => { o.cfg.props.push(("tinydroid.rotate".into(), "1".into())); i -= 1; }
-            "--tv" => { o.cfg.props.push(("tinydroid.tv".into(), "1".into())); o.cfg.props.push(("tinydroid.rotate".into(), "1".into())); if !a.iter().any(|x| x == "--size") { o.cfg.w = 1920; o.cfg.h = 1080; } i -= 1; }
+            "--tv" => { o.cfg.props.push(("tinydroid.tv".into(), "1".into())); o.cfg.props.push(("tinydroid.rotate".into(), "1".into())); if !a.iter().any(|x| x == "--size") { o.cfg.w = 1080; o.cfg.h = 1920; } i -= 1; }
             "--script" => o.script = v,
             "--sys" => o.sys = v,
             "--data" => o.data = v,
