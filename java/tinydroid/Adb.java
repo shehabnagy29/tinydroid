@@ -427,7 +427,7 @@ final class Adb {
                 }
                 return 0;
             }
-            case "features": for (String s : Pm.FEATURES) o.append("feature:").append(s).append('\n'); return 0;
+            case "features": { for (String s : Pm.FEATURES) o.append("feature:").append(s).append('\n'); if (Pm.tv()) for (String s : Pm.TV) o.append("feature:").append(s).append('\n'); return 0; }
             case "users": o.append("Users:\n\tUserInfo{0:Owner:c13} running\n"); return 0;
             case "libraries": o.append("library:android.test.base\nlibrary:android.test.mock\nlibrary:android.test.runner\nlibrary:org.apache.http.legacy\n"); return 0;
             case "instrumentation": for (Apps.App a : known()) try { for (PackageParser.Instrumentation x : new PackageParser().parsePackage(new File(a.file), 0).instrumentation) if (filter.isEmpty() || filter.equals(x.info.targetPackage)) o.append("instrumentation:").append(a.pkg).append('/').append(x.info.name).append(" (target=").append(x.info.targetPackage).append(")\n"); } catch (Exception e) { } return 0;
@@ -547,6 +547,7 @@ final class Adb {
                 o.append("Applications Database Info:\n\n** Database info for pid ").append(android.os.Process.myPid()).append(" [").append(Pm.get().app.packageName).append("] **\n").append(b);
                 return 0;
             }
+            case "location": o.append("LOCATION MANAGER (dumpsys location)\n").append(Geo.describe()); return 0;
             case "power": o.append("POWER MANAGER (dumpsys power)\n  mWakefulness=Awake\n  Display Power: state=ON\n"); return 0;
             case "input": o.append("INPUT MANAGER (dumpsys input)\n  Input Reader State:\n    SurfaceOrientation: ").append(Sys.display()[4]).append('\n'); return 0;
             case "input_method": o.append("Current Input Method Manager state:\n  mInputShown=").append(Wm.get().imeHeight > 0).append('\n'); return 0;

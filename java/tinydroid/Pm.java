@@ -252,7 +252,7 @@ public abstract class Pm extends IPackageManager.Stub {
     private static boolean phone() { return "READY".equals(android.os.SystemProperties.get("gsm.sim.state")); }
     /** A television, when --tv said so: leanback apps ask for these before they show anything */
     static boolean tv() { return "1".equals(android.os.SystemProperties.get("tinydroid.tv")); }
-    private static final String[] TV = { "android.software.leanback", "android.hardware.type.television", "android.software.leanback_only" };
+    static final String[] TV = { "android.software.leanback", "android.hardware.type.television", "android.software.leanback_only" };
     public boolean hasSystemFeature(String f, int v) { for (String s : FEATURES) if (s.equals(f)) return true; for (String s : TV) if (s.equals(f)) return tv(); return (PHONE[0].equals(f) || PHONE[1].equals(f)) && phone() || f.equals(PackageManager.FEATURE_WEBVIEW) && WebEngine.able(); }
     public ParceledListSlice getSystemAvailableFeatures() {
         ArrayList<FeatureInfo> l = new ArrayList<>();

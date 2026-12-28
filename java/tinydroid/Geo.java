@@ -44,6 +44,8 @@ public abstract class Geo extends ILocationManager.Stub {
         return l;
     }
 
+    public static String describe() { Location l = here(); return l == null ? "  no place chosen (--geo lat,lon, or geo lat lon in a script)\n" : "  gps: " + l.getLatitude() + "," + l.getLongitude() + " alt=" + l.getAltitude() + " acc=" + l.getAccuracy() + "\n  providers: gps network passive\n"; }
+
     @Override public Location getLastLocation(LocationRequest request, String packageName, String attributionTag) { return here(); }
     @Override public boolean getCurrentLocation(LocationRequest request, android.os.ICancellationSignal cancellationSignal, ILocationListener listener, String packageName, String attributionTag, String listenerId) { Location l = here(); if (l != null && listener != null) try { listener.onLocationChanged(l); } catch (Exception e) { } return l != null; }
     @Override public void requestLocationUpdates(LocationRequest request, ILocationListener listener, android.app.PendingIntent intent, String packageName, String attributionTag, String listenerId) {
