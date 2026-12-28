@@ -198,6 +198,7 @@ const HELP: &str = "  --serve PORT     show the screen at http://localhost:PORT
   --no-stats       send no statistics in this run, and do not ask about them (docs/privacy.md)
   --share DIR      a folder of this computer that apps see as /sdcard/Computer
   --sim CC         a SIM card from this country, e.g. id or my, to try apps with (default: no card)
+  --geo LAT,LON    a chosen place for apps that ask where the device is (default: no place); a script can move it with: geo lat lon
   --adb [PORT]     let adb of this computer connect to port 5555 or another one; --no-adb: do not
   --budget MB      give file pages back and pack unused memory above this (default 50)
   --no-pack        never pack memory
@@ -277,6 +278,7 @@ fn main() {
             "--log" => o.quiet = v.parse().unwrap(),
             "--locale" => o.speaks = Some(v),
             "--sim" => o.cfg.sim = if v == "none" { String::new() } else { v.to_lowercase() },
+            "--geo" => o.cfg.props.push(("tinydroid.geo".into(), v)),
             "--budget" => o.cfg.budget_mb = v.parse().unwrap(),
             "--app" => o.apps.push(v),
             "--open" => o.open = Some(v),
@@ -632,6 +634,8 @@ fn run(mut o: Opt, raw: Vec<String>) -> Result<(), String> {
             "game" => { m.game(w.get(1).copied().unwrap_or("on")); run_for(&mut m, 50, false); }
             // held another way, for apps that do not mind
             "rotate" => { m.turn(w.get(1).copied().unwrap_or("")); run_for(&mut m, 100, false); }
+            // move the chosen place: geo lat lon
+            "geo" => { m.tell("Ltinydroid/Geo;", "fix(Ljava/lang/String;)V", c[3..].trim()); run_for(&mut m, 100, false); }
             "hold" => { hand!().key(0, f(1) as i32); run_for(&mut m, f(2) as u64, false); hand!().key(1, f(1) as i32); run_for(&mut m, 30, false); }
             "views" => { hand!().tell("Ltinydroid/Look;", "views(Ljava/lang/String;)V", c[5..].trim()); run_for(&mut m, 100, false); }
             "trim" => m.vm.trim_memory(),

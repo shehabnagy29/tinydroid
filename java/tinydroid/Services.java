@@ -95,6 +95,7 @@ public final class Services {
             case "shortcut": return Sys.implement(Shortcuts.class);
             case "thermalservice": return Sys.implement(Small.Heat.class);
             case "uimode": return Sys.implement(Small.Modes.class);
+            case "location": return Sys.implement(Geo.class);
             case "usagestats": return Sys.implement(Small.Usage.class);
             case "autofill": return Sys.implement(Small.Fill.class);
             case "restrictions": return Sys.implement(Small.Rules.class);
