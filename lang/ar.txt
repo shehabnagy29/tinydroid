@@ -1,0 +1,1061 @@
+# Arabic
+#
+# Every text stands here in English first, and below it in this language.
+#
+# For another language, copy this file and name the copy after the language: de.txt, or pt-BR.txt for one country. Then write your words into the second line
+# of every pair. The first line stays as it is, because the program finds a text by it. What is missing here is shown in English.
+# "python3 tests/lang.py" tells what is missing, and what is not needed any more.
+#
+# {0} and {1} are places for a name or a number. They may stand in any order. {0|file|files} is the word that goes with the number {0}: the first one with 1,
+# the last one with all others. A language that has only one word for it just writes that. One that has more than two adds a pair with a rule, such as
+#   plurals
+#   *1 -*11 | *2 *3 *4 -*12 -*13 -*14
+# for Russian, and three words: {0|файл|файла|файлов}. *1 is every number that ends with 1, and 1 is only that one; - takes numbers out again.
+#
+# Lines that begin with # are notes like this one. Texts that Android has, too, are the ones that it has there (Android Open Source Project, see NOTICE).
+
+# ---- Used in many places ----
+
+plurals
+1 | 2 | *3 *4 *5 *6 *7 *8 *9 10 -*13 -*14 -*15 -*16 -*17 -*18 -*19
+
+Cancel
+إلغاء
+
+OK
+حسنًا
+
+Done
+تم
+
+Close
+إغلاق
+
+Open
+فتح
+
+Allow
+السماح
+
+Don't allow
+عدم السماح
+
+Install
+تثبيت
+
+Installing
+جارٍ التثبيت
+
+Uninstall
+إلغاء التثبيت
+
+Delete
+حذف
+
+This can't be undone.
+لا يمكن التراجع عن هذا.
+
+Share
+مشاركة
+
+Open with
+فتح باستخدام
+
+Open APK
+فتح APK
+
+Settings
+الإعدادات
+
+# (the app that shows files)
+Files
+الملفات
+
+{0} {0|file|files}
+{0} {0|ملف|ملفان|ملفات|ملفًا}
+
+The file can't be read.
+تعذّرت قراءة الملف.
+
+# (how full the storage is, and the name of the topmost folder)
+Storage
+مساحة التخزين
+
+The storage may be full.
+قد تكون مساحة التخزين ممتلئة.
+
+# ---- Home screen ----
+
+Apps
+التطبيقات
+
+RAM of the whole system, limit {0} MB
+ذاكرة RAM للنظام بالكامل، الحد {0} MB
+
+Clear data
+مسح البيانات
+
+Cleared the data of {0}
+تم مسح بيانات {0}
+
+This APK can't be read
+تعذّرت قراءة ملف APK هذا
+
+# ---- Settings ----
+
+Automatic
+تلقائي
+
+On
+تشغيل
+
+Off
+إيقاف
+
+Applies from the next app you open.
+يُطبَّق بدءًا من التطبيق التالي الذي تفتحه.
+
+Frames per second (FPS)
+عدد الإطارات في الثانية (FPS)
+
+Dynamic
+ديناميكي
+
+Only draws when something has changed, in step with the monitor (about 60). Uses the least power.
+يرسم فقط عند حدوث تغيير، بالتزامن مع الشاشة (نحو 60). يستهلك أقل قدر من الطاقة.
+
+Less smooth, easiest on the CPU.
+أقل سلاسة، وأخف على المعالج.
+
+Right for most monitors.
+مناسب لمعظم الشاشات.
+
+For monitors with 90 Hz or more.
+للشاشات ذات 90 Hz أو أكثر.
+
+For monitors with 120 Hz or more. Uses the most power.
+للشاشات ذات 120 Hz أو أكثر. يستهلك أكبر قدر من الطاقة.
+
+This is how movement looks with the choice above. If an app can't keep up with it, the number is divided evenly, such as 120 to 60, so that nothing stutters. Games are not divided: every frame is shown as soon as it is ready, and Unity games that usually stop at 60 go up to 90 or 120, too. If a game runs too fast, choose 60.
+هكذا تبدو الحركة مع الاختيار أعلاه. إذا لم يستطع تطبيق مواكبتها، يُقسَّم العدد بالتساوي، مثل 120 إلى 60، حتى لا يحدث تقطيع. الألعاب لا تُقسَّم: يُعرض كل إطار فور جاهزيته، وألعاب Unity التي تتوقف عادة عند 60 تصل إلى 90 أو 120 أيضًا. إذا كانت لعبة تعمل بسرعة زائدة، اختر 60.
+
+Game mode
+وضع اللعب
+
+Turns on by itself when a game is opened.
+يُفعَّل تلقائيًا عند فتح لعبة.
+
+For all apps, not only games.
+لجميع التطبيقات، لا الألعاب فقط.
+
+Games use as little RAM as other apps.
+الألعاب تستخدم ذاكرة RAM قليلة مثل باقي التطبيقات.
+
+In game mode RAM has no limit, and there are 60 frames per second unless something else is chosen above. All of this ends when the game is closed.
+في وضع اللعب لا حد لذاكرة RAM، وهناك 60 إطارًا في الثانية ما لم يُختر شيء آخر أعلاه. ينتهي كل هذا عند إغلاق اللعبة.
+
+# (of the computer)
+Processor
+المعالج
+
+Several cores at once
+عدة أنوية في وقت واحد
+
+Apps that have a lot to compute use up to four cores and are done sooner. Turn this off if an app has problems with it. Applies from the next app you open.
+التطبيقات التي لديها حسابات كثيرة تستخدم حتى أربعة أنوية وتنتهي أسرع. أوقف هذا إذا واجه تطبيق مشكلات معه. يُطبَّق بدءًا من التطبيق التالي الذي تفتحه.
+
+Game graphics (OpenGL)
+رسوميات اللعب (OpenGL)
+
+Graphics card
+بطاقة الرسوميات
+
+The graphics card for games, the processor for other apps.
+بطاقة الرسوميات للألعاب، والمعالج لباقي التطبيقات.
+
+For all apps. The driver alone can use hundreds of MB of RAM.
+لجميع التطبيقات. قد يستخدم التعريف وحده مئات الميغابايت من ذاكرة RAM.
+
+Uses the least RAM. Choose this if a game looks wrong.
+يستخدم أقل ذاكرة RAM. اختر هذا إذا بدت لعبة بشكل خاطئ.
+
+Straight to the window
+مباشرة إلى النافذة
+
+What the graphics card draws is shown without being copied first, which is faster. Turn this off if a game stays blank or flickers.
+ما ترسمه بطاقة الرسوميات يُعرض دون نسخه أولًا، وهذا أسرع. أوقف هذا إذا بقيت لعبة فارغة أو ومضت.
+
+Web pages
+صفحات الويب
+
+Chrome or Chromium of this computer runs without a window, and only while a web page can be seen in an app.
+يعمل Chrome أو Chromium في هذا الكمبيوتر دون نافذة، وفقط أثناء ظهور صفحة ويب في تطبيق.
+
+Hidden ones, too
+المخفية أيضًا
+
+Also for apps that load pages in the background. Uses more RAM.
+أيضًا للتطبيقات التي تحمّل الصفحات في الخلفية. يستخدم ذاكرة RAM أكثر.
+
+Apps only get a button that opens the page in the computer's browser.
+تحصل التطبيقات فقط على زر يفتح الصفحة في متصفح الكمبيوتر.
+
+The number in the status bar does not include the RAM of this browser. It is shown separately, such as 38 MB + web 140 MB.
+الرقم في شريط الحالة لا يشمل ذاكرة RAM الخاصة بهذا المتصفح. تُعرض منفصلة، مثل 38 MB + ويب 140 MB.
+
+Device
+الجهاز
+
+Language and time
+اللغة والوقت
+
+Language, region, time zone and clock. Until you choose something, they are the same as on this computer.
+اللغة والمنطقة والمنطقة الزمنية والساعة. حتى تختار شيئًا، تكون كما هي في هذا الكمبيوتر.
+
+Status bar
+شريط الحالة
+
+Show FPS
+إظهار FPS
+
+How many frames were really shown in the last second.
+عدد الإطارات التي عُرضت فعليًا في الثانية الأخيرة.
+
+Cache in RAM
+ذاكرة مؤقتة في RAM
+
+Temporary videos and pictures of apps are not written to the SSD. Applies from the next app you open.
+لا تُكتب الفيديوهات والصور المؤقتة للتطبيقات على SSD. يُطبَّق بدءًا من التطبيق التالي الذي تفتحه.
+
+Since Tinydroid was opened: {0} written to the SSD, {1} kept in RAM.
+منذ فتح Tinydroid: كُتب {0} على SSD، وبقي {1} في RAM.
+
+# ---- Settings: language and time ----
+
+Language and region
+اللغة والمنطقة
+
+Same as the computer
+مثل الكمبيوتر
+
+Same as the computer: {0}
+مثل الكمبيوتر: {0}
+
+Choose a language
+اختر لغة
+
+Search languages
+بحث في اللغات
+
+Time zone
+المنطقة الزمنية
+
+Search cities
+بحث في المدن
+
+24-hour format
+تنسيق 24 ساعة
+
+# ---- Files, and choosing one for an app ----
+
+Menu
+القائمة
+
+Downloads
+التنزيلات
+
+Pictures
+الصور
+
+Camera
+الكاميرا
+
+Videos
+الفيديوهات
+
+Music
+الموسيقى
+
+Documents
+المستندات
+
+# (the folder that the device has in common with the computer it runs on)
+Computer
+الكمبيوتر
+
+No files here yet
+لا ملفات هنا بعد
+
+This folder can't be read
+تعذّرت قراءة هذا المجلد
+
+# (a time)
+today {0}
+اليوم {0}
+
+{0} selected
+تم تحديد {0}
+
+Select
+تحديد
+
+Select all
+تحديد الكل
+
+Sort by name
+الترتيب حسب الاسم
+
+Newest first
+الأحدث أولًا
+
+Largest first
+الأكبر أولًا
+
+New folder
+مجلد جديد
+
+Folder name
+اسم المجلد
+
+Create
+إنشاء
+
+The folder can't be created
+تعذّر إنشاء المجلد
+
+Rename
+إعادة تسمية
+
+That name can't be used
+لا يمكن استخدام هذا الاسم
+
+Copy
+نسخ
+
+Copy here
+نسخ هنا
+
+Copied
+تم النسخ
+
+Move
+نقل
+
+Move here
+نقل هنا
+
+Moved
+تم النقل
+
+A folder can't be put inside itself
+لا يمكن وضع مجلد داخل نفسه
+
+Delete {0}?
+حذف {0}؟
+
+Delete {0} {0|file|files}?
+حذف {0} {0|ملف|ملفان|ملفات|ملفًا}؟
+
+Deleted
+تم الحذف
+
+Still busy with the last task
+ما زال مشغولًا بالمهمة الأخيرة
+
+Failed: {0}
+فشل: {0}
+
+Folders can't be shared
+لا يمكن مشاركة المجلدات
+
+Open folder on the computer
+فتح المجلد على الكمبيوتر
+
+Details
+التفاصيل
+
+Location: {0}
+الموقع: {0}
+
+Modified: {0}
+آخر تعديل: {0}
+
+# (how many things are in a folder)
+Items: {0}
+العناصر: {0}
+
+Size: {0}
+الحجم: {0}
+
+Type: {0}
+النوع: {0}
+
+Free space: {0}
+المساحة الحرة: {0}
+
+This picture is too large or can't be read
+هذه الصورة كبيرة جدًا أو تعذّرت قراءتها
+
+(Only the beginning is shown. The whole file has {0}.)
+(يُعرض البداية فقط. الملف بالكامل حجمه {0}.)
+
+Choose a file
+اختر ملفًا
+
+Choose a folder
+اختر مجلدًا
+
+Choose a picture
+اختر صورة
+
+Choose a video
+اختر فيديو
+
+Choose audio
+اختر صوتًا
+
+# (how many have been marked)
+Choose {0}
+اختر {0}
+
+No more than {0}
+لا أكثر من {0}
+
+Use this folder
+استخدام هذا المجلد
+
+Save to
+الحفظ في
+
+Save
+حفظ
+
+File name
+اسم الملف
+
+Enter a name first
+أدخل اسمًا أولًا
+
+Replace the file?
+استبدال الملف؟
+
+{0} is already in this folder.
+{0} موجود بالفعل في هذا المجلد.
+
+Replace
+استبدال
+
+Keep both
+الاحتفاظ بكليهما
+
+Can't write to this folder
+تعذّرت الكتابة في هذا المجلد
+
+Internal shared storage
+وحدة التخزين الداخلية المشتركة
+
+# ---- Installing apps ----
+
+Version {0}, {1}
+الإصدار {0}، {1}
+
+Install {0}?
+تثبيت {0}؟
+
+The app is copied to Tinydroid and appears on the home screen.
+يُنسخ التطبيق إلى Tinydroid ويظهر على الشاشة الرئيسية.
+
+Installed, see the home screen
+تم التثبيت، انظر الشاشة الرئيسية
+
+Install this app?
+تثبيت هذا التطبيق؟
+
+Update this app? Its data stays.
+تحديث هذا التطبيق؟ ستبقى بياناته.
+
+Update
+تحديث
+
+Uninstall this app and delete its data?
+إلغاء تثبيت هذا التطبيق وحذف بياناته؟
+
+Reading the file
+جارٍ قراءة الملف
+
+Installing {0}: {1}%
+جارٍ تثبيت {0}: {1}%
+
+Installing game data: {0}%
+جارٍ تثبيت بيانات اللعبة: {0}%
+
+Installed
+تم التثبيت
+
+This app can't be installed
+تعذّر تثبيت هذا التطبيق
+
+# (a reason follows, one of those below)
+Not installed. {0}
+لم يُثبَّت. {0}
+
+The file is damaged, or it is not an APK.
+الملف تالف، أو ليس ملف APK.
+
+This app only has code for other processors, not for arm64-v8a.
+هذا التطبيق لديه كود لمعالجات أخرى فقط، لا لمعالج arm64-v8a.
+
+Its signature doesn't match the {0} that is already installed.
+توقيعه لا يطابق توقيع {0} المثبّت بالفعل.
+
+Uninstall the old one first if you still want to install this one.
+ألغِ تثبيت القديم أولًا إذا كنت ما زلت تريد تثبيت هذا.
+
+The file is incomplete, or it is not an app package.
+الملف غير مكتمل، أو ليس حزمة تطبيق.
+
+The list of its contents is damaged.
+قائمة محتوياته تالفة.
+
+The package ends too early.
+تنتهي الحزمة مبكرًا جدًا.
+
+The package is incomplete or damaged.
+الحزمة غير مكتملة أو تالفة.
+
+{0} can't be read from the package.
+تعذّرت قراءة {0} من الحزمة.
+
+{0} is damaged.
+{0} تالف.
+
+There is no app in it.
+لا يوجد تطبيق فيه.
+
+This is only a part of the app. Use the whole package (.xapk, .apks, .apkm).
+هذا جزء فقط من التطبيق. استخدم الحزمة الكاملة (.xapk أو .apks أو .apkm).
+
+There isn't enough storage space: {0} needed, {1} free.
+لا توجد مساحة تخزين كافية: يلزم {0}، والمتاح {1}.
+
+{0} is no longer in the storage folder. Install the app again.
+{0} لم يعد في مجلد التخزين. ثبّت التطبيق مرة أخرى.
+
+{0} can't be opened because the file is damaged. Install the app again.
+تعذّر فتح {0} لأن الملف تالف. ثبّت التطبيق مرة أخرى.
+
+There is no Play Store here
+لا يوجد متجر Play هنا
+
+This app is on Google Play, and Tinydroid has no Google Play. If it is open source, F-Droid may have it, too.
+هذا التطبيق على Google Play، وTinydroid ليس فيه Google Play. إذا كان مفتوح المصدر، فقد يكون على F-Droid أيضًا.
+
+This page is on Google Play, and Tinydroid has no Google Play.
+هذه الصفحة على Google Play، وTinydroid ليس فيه Google Play.
+
+# (another app)
+Search in {0}
+البحث في {0}
+
+Search on the F-Droid site
+البحث في موقع F-Droid
+
+Open in the computer's browser
+الفتح في متصفح الكمبيوتر
+
+# ---- What an app may do ----
+
+Contacts
+جهات الاتصال
+
+Calendar
+التقويم
+
+SMS
+الرسائل SMS
+
+Call logs
+سجل المكالمات
+
+Allow {0} to access your contacts?
+السماح لـ{0} بالوصول إلى جهات اتصالك؟
+
+Allow {0} to access your calendar?
+السماح لـ{0} بالوصول إلى تقويمك؟
+
+Allow {0} to send and view SMS messages?
+السماح لـ{0} بإرسال رسائل SMS وعرضها؟
+
+Allow {0} to access your phone call logs?
+السماح لـ{0} بالوصول إلى سجل مكالماتك؟
+
+Allow {0} to see which apps are used and when?
+السماح لـ{0} بمعرفة التطبيقات المستخدمة ومتى؟
+
+Allow {0} to display over other apps?
+السماح لـ{0} بالعرض فوق التطبيقات الأخرى؟
+
+Allow {0} to change the settings of this device?
+السماح لـ{0} بتغيير إعدادات هذا الجهاز؟
+
+Allow {0} to install other apps?
+السماح لـ{0} بتثبيت تطبيقات أخرى؟
+
+Let {0} always run in the background?
+السماح لـ{0} بالعمل دائمًا في الخلفية؟
+
+Always run in the background
+العمل دائمًا في الخلفية
+
+Set {0} as your default SMS app?
+تعيين {0} تطبيق SMS الافتراضي؟
+
+Set {0} as your default phone app?
+تعيين {0} تطبيق الهاتف الافتراضي؟
+
+This app will be able to use SMS, contacts and call logs on this device.
+سيتمكن هذا التطبيق من استخدام SMS وجهات الاتصال وسجل المكالمات على هذا الجهاز.
+
+Current default: {0}
+الافتراضي الحالي: {0}
+
+Set as default
+تعيين كافتراضي
+
+Allow {0} to modify this item?
+السماح لـ{0} بتعديل هذا العنصر؟
+
+Allow {0} to modify {1} {1|item|items}?
+السماح لـ{0} بتعديل {1} {1|عنصر|عنصران|عناصر|عنصرًا}؟
+
+Allow {0} to move this item to trash?
+السماح لـ{0} بنقل هذا العنصر إلى المهملات؟
+
+Allow {0} to move {1} {1|item|items} to trash?
+السماح لـ{0} بنقل {1} {1|عنصر|عنصران|عناصر|عنصرًا} إلى المهملات؟
+
+Items in the trash are deleted after 30 days.
+تُحذف العناصر في المهملات بعد 30 يومًا.
+
+Allow {0} to move this item out of trash?
+السماح لـ{0} بإخراج هذا العنصر من المهملات؟
+
+Allow {0} to move {1} {1|item|items} out of trash?
+السماح لـ{0} بإخراج {1} {1|عنصر|عنصران|عناصر|عنصرًا} من المهملات؟
+
+Allow {0} to delete this item?
+السماح لـ{0} بحذف هذا العنصر؟
+
+Allow {0} to delete {1} {1|item|items}?
+السماح لـ{0} بحذف {1} {1|عنصر|عنصران|عناصر|عنصرًا}؟
+
+Connection request
+طلب اتصال
+
+{0} wants to set up a VPN connection that allows it to monitor network traffic. Only accept if you trust the source.
+يريد {0} إعداد اتصال VPN يتيح له مراقبة حركة الشبكة. لا تقبل إلا إذا كنت تثق بالمصدر.
+
+Can't record the screen
+تعذّر تسجيل الشاشة
+
+{0} wants to record or share the screen. This device can't do that yet.
+يريد {0} تسجيل الشاشة أو مشاركتها. هذا الجهاز لا يستطيع ذلك بعد.
+
+# ---- What an app asks for ----
+
+Add account
+إضافة حساب
+
+# (what kind of account)
+Add account: {0}
+إضافة حساب: {0}
+
+Choose an account for {0}
+اختر حسابًا لـ{0}
+
+No accounts
+لا حسابات
+
+{0} wants to use an account of this device, but there is none that fits.
+يريد {0} استخدام حساب على هذا الجهاز، لكن لا يوجد حساب مناسب.
+
+No certificates
+لا شهادات
+
+{0} asks for a certificate to sign in, but there is none on this device.
+يطلب {0} شهادة لتسجيل الدخول، لكن لا توجد شهادة على هذا الجهاز.
+
+Certificates can't be installed on this device.
+لا يمكن تثبيت الشهادات على هذا الجهاز.
+
+Choose a contact
+اختر جهة اتصال
+
+There are no contacts on this device yet.
+لا توجد جهات اتصال على هذا الجهاز بعد.
+
+# (a list of sounds to choose from)
+Sounds
+الأصوات
+
+Default sound
+الصوت الافتراضي
+
+# (no sound at all)
+Silent
+صامت
+
+Ringtone
+نغمة الرنين
+
+Notification sound
+صوت الإشعارات
+
+Alarm sound
+صوت المنبّه
+
+This picture can't be opened
+تعذّر فتح هذه الصورة
+
+The picture can't be saved
+تعذّر حفظ الصورة
+
+# ---- Sharing, printing, downloads ----
+
+Install the app
+تثبيت التطبيق
+
+It opens right after that
+يُفتح مباشرة بعد ذلك
+
+Save to Files
+الحفظ في الملفات
+
+In the Downloads folder
+في مجلد التنزيلات
+
+Copy text
+نسخ النص
+
+Text copied
+تم نسخ النص
+
+Saved to Downloads: {0}
+حُفظ في التنزيلات: {0}
+
+{0} {0|file|files} saved to Downloads
+حُفظ {0} {0|ملف|ملفان|ملفات|ملفًا} في التنزيلات
+
+Print {0}
+طباعة {0}
+
+# (how the paper lies)
+Landscape
+أفقي
+
+Save as PDF
+الحفظ كملف PDF
+
+This can't be printed
+تعذّرت طباعة هذا
+
+Downloaded: {0}
+تم تنزيل: {0}
+
+Couldn't download {0}
+تعذّر تنزيل {0}
+
+# ---- Short messages ----
+
+# (a button that takes all notifications away)
+Clear all
+مسح الكل
+
+# (a button beside an answer to a notification)
+Send
+إرسال
+
+Volume {0}%
+مستوى الصوت {0}%
+
+# (a name in the list of apps that can open a page)
+Browser on the computer
+المتصفح على الكمبيوتر
+
+No apps can perform this action.
+لا توجد تطبيقات يمكنها تنفيذ هذا الإجراء.
+
+{0} has no screen to open
+{0} ليس له شاشة تُفتح
+
+Tinydroid has no settings page for this
+ليس لدى Tinydroid صفحة إعدادات لهذا
+
+This device can't make phone calls
+هذا الجهاز لا يستطيع إجراء مكالمات
+
+This device has no camera
+هذا الجهاز ليس فيه كاميرا
+
+There is no SMS app yet
+لا يوجد تطبيق SMS بعد
+
+There is no email app yet
+لا يوجد تطبيق بريد إلكتروني بعد
+
+There is no clock app yet
+لا يوجد تطبيق ساعة بعد
+
+There is no calendar app yet
+لا يوجد تطبيق تقويم بعد
+
+This app only works in portrait
+هذا التطبيق يعمل في الوضع العمودي فقط
+
+This app only works in landscape
+هذا التطبيق يعمل في الوضع الأفقي فقط
+
+Web pages are turned off in the settings
+صفحات الويب متوقفة في الإعدادات
+
+Web pages can't be shown here
+لا يمكن عرض صفحات الويب هنا
+
+This computer has no Chrome or Chromium
+هذا الكمبيوتر ليس فيه Chrome أو Chromium
+
+Full screen. F11 brings the window back, Esc is still the back button. The other buttons appear when the mouse touches the bottom edge.
+ملء الشاشة. يعيد F11 النافذة، وEsc ما زال زر الرجوع. تظهر الأزرار الأخرى عندما يلمس المؤشر الحافة السفلية.
+
+The next time you open this game, its picture will be sharper.
+في المرة التالية التي تفتح فيها هذه اللعبة، ستكون صورتها أكثر حدة.
+
+The next time you open this game, its picture will be as sharp as the monitor. F11 brings the window back.
+في المرة التالية التي تفتح فيها هذه اللعبة، ستكون صورتها بحدة الشاشة نفسها. يعيد F11 النافذة.
+
+The graphics card can't keep up. The next time you open this game, its picture will be a little less sharp, so that it runs smoothly.
+بطاقة الرسوميات لا تستطيع المواكبة. في المرة التالية التي تفتح فيها هذه اللعبة، ستكون صورتها أقل حدة قليلًا حتى تعمل بسلاسة.
+
+The graphics card isn't used this time, because Tinydroid stopped unexpectedly last time.
+لا تُستخدم بطاقة الرسوميات هذه المرة، لأن Tinydroid توقف بشكل غير متوقع في المرة الأخيرة.
+
+# ---- When an app has stopped ----
+
+# (an app, and why)
+{0} has stopped: {1}.
+توقف {0}: {1}.
+
+# (such a why)
+it closed itself (code {0})
+أغلق نفسه (الكود {0})
+
+# (an app that has stopped)
+The home screen
+الشاشة الرئيسية
+
+{0} didn't respond and was opened again.
+لم يستجب {0} وفُتح مرة أخرى.
+
+The app stopped while opening (code {0}).
+توقف التطبيق أثناء الفتح (الكود {0}).
+
+The app stopped because of an error.
+توقف التطبيق بسبب خطأ.
+
+The app stopped because of an error and was opened again.
+توقف التطبيق بسبب خطأ وفُتح مرة أخرى.
+
+The app got stuck.
+علق التطبيق.
+
+The app got stuck and was opened again.
+علق التطبيق وفُتح مرة أخرى.
+
+The details are in the storage folder, in the file tinydroid.log.
+التفاصيل في مجلد التخزين، في ملف tinydroid.log.
+
+# ---- The window on Windows, and the page of --serve ----
+
+Back
+رجوع
+
+Home
+الرئيسية
+
+Network on
+الشبكة تعمل
+
+Network off
+الشبكة متوقفة
+
+Dynamic FPS
+FPS ديناميكي
+
+# (a button that leaves the full screen)
+Window
+نافذة
+
+Full screen
+ملء الشاشة
+
+Exit full screen
+الخروج من ملء الشاشة
+
+Dynamic (follows the monitor, as needed)
+ديناميكي (يتبع الشاشة، حسب الحاجة)
+
+Game mode: automatic
+وضع اللعب: تلقائي
+
+Game mode: on
+وضع اللعب: يعمل
+
+Game mode: off
+وضع اللعب: متوقف
+
+Rotate screen
+تدوير الشاشة
+
+# (in the title of the window)
+game mode
+وضع اللعب
+
+Tinydroid, opening...
+Tinydroid، جارٍ الفتح...
+
+An app wants to open this page in the browser:
+يريد تطبيق فتح هذه الصفحة في المتصفح:
+
+Android apps
+تطبيقات Android
+
+All files
+كل الملفات
+
+Too many files at once. Drag in a few at a time, or the folder they are in.
+ملفات كثيرة جدًا في وقت واحد. اسحب عددًا قليلًا في كل مرة، أو المجلد الذي فيه.
+
+The file can't be opened.
+تعذّر فتح الملف.
+
+Copied to Downloads: {0}
+نُسخ إلى التنزيلات: {0}
+
+{0} {0|file|files} copied to Downloads
+نُسخ {0} {0|ملف|ملفان|ملفات|ملفًا} إلى التنزيلات
+
+{0} can't be copied: {1}
+تعذّر نسخ {0}: {1}
+
+The file can't be copied
+تعذّر نسخ الملف
+
+# (a folder)
+The file can't be copied to {0}
+تعذّر نسخ الملف إلى {0}
+
+# (a button that brings the keyboard)
+Keyboard
+لوحة المفاتيح
+
+Rotate
+تدوير
+
+Frames per second
+عدد الإطارات في الثانية
+
+Connecting
+جارٍ الاتصال
+
+Disconnected, trying again
+انقطع الاتصال، جارٍ المحاولة مرة أخرى
+
+Copying {0}
+جارٍ نسخ {0}
+
+{0} MB RAM, {1} MB of it can't be released
+{0} MB من ذاكرة RAM، منها {1} MB لا يمكن تحريرها
+
+browser for web pages: {0} MB
+متصفح صفحات الويب: {0} MB
+
+Put the .apk file into {0}/data/app
+ضع ملف .apk في {0}/data/app
+
+# ---- Starting ----
+
+Tinydroid is already running on this computer. A computer can only run one.
+Tinydroid يعمل بالفعل على هذا الكمبيوتر. لا يستطيع الكمبيوتر تشغيل أكثر من واحد.
+
+Tinydroid is already running on this computer, as administrator. A computer can only run one.
+Tinydroid يعمل بالفعل على هذا الكمبيوتر، كمسؤول. لا يستطيع الكمبيوتر تشغيل أكثر من واحد.
+
+Tinydroid is already running on this computer: without a window, for another user or in a sandbox. A computer can only run one.
+Tinydroid يعمل بالفعل على هذا الكمبيوتر: دون نافذة، لمستخدم آخر أو في بيئة معزولة. لا يستطيع الكمبيوتر تشغيل أكثر من واحد.
+
+Tinydroid can't make sure that it is the only one on this computer: {0}
+لا يستطيع Tinydroid التأكد أنه الوحيد على هذا الكمبيوتر: {0}
+
+Close that one first, then check again.
+أغلق ذلك أولًا، ثم تحقق مرة أخرى.
+
+The Tinydroid that is open can't take files right now. Try again later.
+لا يستطيع Tinydroid المفتوح أخذ ملفات الآن. حاول لاحقًا.
+
+The Tinydroid that was opened before is stuck.
+Tinydroid الذي فُتح قبل ذلك عالق.
+
+End it and start again?
+إنهاؤه والبدء من جديد؟
+
+The other Tinydroid doesn't close. End it in the Task Manager, then try again.
+Tinydroid الآخر لا يُغلق. أنهِه في مدير المهام، ثم حاول مرة أخرى.
+
+# (a version)
+Tinydroid {0} is still open.
+Tinydroid {0} ما زال مفتوحًا.
+
+Another version of Tinydroid is still open.
+إصدار آخر من Tinydroid ما زال مفتوحًا.
+
+Close it and open Tinydroid {0}?
+إغلاقه وفتح Tinydroid {0}؟
+
+Tinydroid can't start.
+تعذّر بدء Tinydroid.
+
+The folder "image" is missing. It belongs next to {0}.
+المجلد «image» مفقود. مكانه بجانب {0}.
+
+Extract the whole ZIP file to a folder first, then start {0} from there.
+استخرج ملف ZIP بالكامل إلى مجلد أولًا، ثم ابدأ {0} من هناك.
+
+The folder "image" is from another version of Tinydroid and can't be adapted:
+المجلد «image» من إصدار آخر من Tinydroid ولا يمكن تكييفه:
+
+Extract the ZIP of this version into a new, empty folder, and move only the folder "storage" there.
+استخرج ZIP هذا الإصدار في مجلد جديد فارغ، وانقل مجلد «storage» فقط إلى هناك.
+
+Tinydroid can't start itself again: {0}
+تعذّر على Tinydroid بدء نفسه مرة أخرى: {0}
+
+Tinydroid stopped because of an error.
+توقف Tinydroid بسبب خطأ.
+
+Tinydroid got stuck while starting.
+علق Tinydroid أثناء البدء.
+
+Close Tinydroid?
+إغلاق Tinydroid؟
+
+This app isn't responding.
+هذا التطبيق لا يستجيب.
+
+Open it again? If not, Tinydroid keeps waiting.
+فتحه مرة أخرى؟ إذا لا، سيبقى Tinydroid ينتظر.
+
+This app got stuck while opening.
+علق هذا التطبيق أثناء الفتح.
+
+Go back to the home screen?
+الرجوع إلى الشاشة الرئيسية؟
