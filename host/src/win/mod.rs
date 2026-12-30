@@ -129,6 +129,9 @@ pub fn finish(code: u32) -> ! {
 }
 /// It broke or stands still in a library: that may be the driver of the graphics card (card.rs)
 static FOREIGN: AtomicBool = AtomicBool::new(false);
+/// Where in the program that was, for the next process (tally::broke); 0: not there, or nobody knows
+pub static BROKE: AtomicU32 = AtomicU32::new(0);
+fn broke(at: &Place) { if image().contains(&at.rip) { BROKE.store((at.rip - image().start) as u32, Ordering::Relaxed); } }
 /// Where a thread stands: its place in the program and the return addresses on its stack, by their looks
 struct Place { rip: usize, rsp: usize }
 impl std::fmt::Display for Place {
@@ -156,6 +159,7 @@ unsafe extern "system" fn last_words(p: *mut Ptrs) -> i32 {
     let r = &*(*p).rec;
     let at = Place { rip: *(((*p).ctx as usize + 0xf8) as *const usize), rsp: *(((*p).ctx as usize + 0x98) as *const usize) };
     FOREIGN.store(!image().contains(&at.rip) && !code::inside(at.rip), Ordering::Relaxed);
+    broke(&at);
     last_line(format_args!("crash: error {:x}, address {:x} ({}), at {at}\n", r.code, if r.n > 1 { r.info[1] } else { 0 }, if r.n > 0 && r.info[0] == 1 { "write" } else { "read" }));
     finish(r.code)
 }
@@ -253,18 +257,33 @@ pub fn battery() -> Option<bool> {
         if f(p.as_mut_ptr()) != 0 && p[0] == 0 { Some(p[3] != 0) } else { None }
     }
 }
+fn version() -> String {
+    let mut v = [0u32; 72];
+    v[0] = 284;
+    unsafe { let f = GetProcAddress(GetModuleHandleW(wide("ntdll.dll").as_ptr()), c"RtlGetVersion".as_ptr() as *const u8); if f != 0 { let f: unsafe extern "system" fn(*mut u32) -> i32 = std::mem::transmute(f); f(v.as_mut_ptr()); } }
+    format!("Windows {}.{}.{}", v[1], v[2], v[3])
+}
+/// What this computer is, for the statistics: its system, bytes of memory, how many threads its processors have, and whether they are ARM. A program for x86-64 that is translated there sees
+/// another processor, but `IsWow64Process2` says what it is (Windows 10 1511; before that Windows ran on no ARM computer that could do it).
+pub fn kind() -> (String, u64, usize, bool) {
+    let (mut m, mut us, mut its) = ([64u64, 0, 0, 0, 0, 0, 0, 0], 0u16, 0u16);
+    unsafe {
+        GlobalMemoryStatusEx(m.as_mut_ptr());
+        let (f, n) = (far("kernel32.dll", c"IsWow64Process2"), far("kernel32.dll", c"GetActiveProcessorCount"));
+        if f != 0 { let f: unsafe extern "system" fn(H, *mut u16, *mut u16) -> i32 = std::mem::transmute(f); f(GetCurrentProcess(), &mut us, &mut its); }
+        // (of all groups: a program begins in one of them, and none has more than 64)
+        let n = if n == 0 { 0 } else { let n: unsafe extern "system" fn(u16) -> u32 = std::mem::transmute(n); n(0xffff) };
+        (version(), m[1], n as usize, its == 0xaa64)
+    }
+}
 /// What this computer is and how it is doing, for the log: how many pictures there are depends on that.
 pub fn computer() -> String {
     use std::fmt::Write;
     let mut o = String::new();
     let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
     unsafe {
-        let mut v = [0u32; 72];
-        v[0] = 284;
-        let f = GetProcAddress(GetModuleHandleW(wide("ntdll.dll").as_ptr()), c"RtlGetVersion".as_ptr() as *const u8);
-        if f != 0 { let f: unsafe extern "system" fn(*mut u32) -> i32 = std::mem::transmute(f); f(v.as_mut_ptr()); }
         let name = check::registry("HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0", "ProcessorNameString").unwrap_or_default();
-        let _ = write!(o, "Windows {}.{}.{}; {}, {cores} thread", v[1], v[2], v[3], name.trim());
+        let _ = write!(o, "{}; {}, {cores} thread", version(), name.trim());
         // for each of them: its number, how fast it can be, is, and may be at the moment (MHz), and two more
         let (f, mut p) = (far("powrprof.dll", c"CallNtPowerInformation"), vec![0u32; cores * 6]);
         if f != 0 {
@@ -301,6 +320,7 @@ pub fn guard() {
     std::panic::set_hook(Box::new(|i| {
         if tinydroid_core::a64::trap::heard(i) { return; }
         last_line(format_args!("{i}\nat {}\n", here()));
+        crate::tally::panicked(i);
         finish(101)
     }));
     // whatever gets stuck leaves nothing but a window that does not react: somebody has to look
@@ -350,7 +370,7 @@ unsafe extern "system" fn watch(main: *mut std::ffi::c_void) -> u32 {
         if ok { FOREIGN.store(!image().contains(&at.rip) && !code::inside(at.rip), Ordering::Relaxed); last_line(format_args!("no turn of the device for {} seconds, at {at}\n", still / 2)); }
         ResumeThread(main);
         // it may have got on while somebody was thinking about the answer
-        if still % most == 0 && window::stuck() && BEAT.load(Ordering::Relaxed) == b { if shown { finish(STUCK); } TerminateProcess(GetCurrentProcess(), 5); }
+        if still % most == 0 && window::stuck() && BEAT.load(Ordering::Relaxed) == b { if shown { broke(&at); finish(STUCK); } TerminateProcess(GetCurrentProcess(), 5); }
     }
     CloseHandle(main);
     0

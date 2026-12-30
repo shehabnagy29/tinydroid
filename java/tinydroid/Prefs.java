@@ -65,6 +65,9 @@ public final class Prefs {
     /** "": nobody has answered yet, "0": none, otherwise the random number that this device has there */
     static String stats() { return get("stats", ""); }
     static void stats(String v) { put("stats", v); put("stats-sent", null); }
+    /** Has somebody closed the notice which says that names of what crashed and the kind of computer go with it? That is the second one: 0.11.4 asked for numbers alone. (host/src/tally.rs reads it, too) */
+    static boolean told() { return get("stats-told", "").equals("2"); }
+    static void told(boolean yes) { put("stats-told", yes ? "2" : null); }
     /** The day of the last message */
     static String sent() { return get("stats-sent", ""); }
     static void sent(String day) { put("stats-sent", day); }
@@ -98,6 +101,9 @@ public final class Prefs {
         put(own(i < 0 ? "heavy" : "heavy-battery"), i < 0 ? v : v.substring(0, i));
         once("told-lighter", tr("The graphics card can't keep up. The next time you open this game, its picture will be a little less sharp, so that it runs smoothly."));
     }
+
+    /** When this app opens next, somebody wants to say what the keys do there (KeyPage). */
+    static void keys(String pkg) { put("edit-keys", pkg); }
 
     // ---- mode for games: no limit for memory, smooth pictures ----
     public static final String[] GAME = { "auto", "on", "off" };
@@ -163,6 +169,9 @@ public final class Prefs {
         String s = android.os.SystemProperties.get("tinydroid.rotate", "");
         try { Wm.user = Integer.parseInt(s.isEmpty() ? get(own("rotate"), "0") : s) & 3; } catch (NumberFormatException e) { }
         if (get(own("full"), "0").equals("1")) Sys.host("full 1");
+        // (another one may have opened instead)
+        String e = get("edit-keys", ""); keys(null);
+        if (e.equals(Pm.get().app.packageName)) KeyEditor.soon(100);
         unity = !Pm.get().home() && Pm.get().unity();
         decide();
     }

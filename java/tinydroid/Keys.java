@@ -273,6 +273,8 @@ public abstract class Keys extends IKeystoreService.Stub {
                 if (sign || o.check) {
                     if (pad == KM_PAD_RSA_PSS && digest != KM_DIGEST_NONE) o.s = Signature.getInstance(digest(digest) + "withRSA/PSS", SSL);
                     else if (pad == KM_PAD_RSA_PKCS1_1_5_SIGN) o.s = Signature.getInstance(digest(digest) + "withRSA", SSL);
+                    // the bare arithmetic: TLS does the padding for PSS itself when it shows who the app is
+                    else if (sign && pad == KM_PAD_NONE && digest == KM_DIGEST_NONE) { o.c = Cipher.getInstance("RSA/ECB/NoPadding", SSL); o.c.init(Cipher.ENCRYPT_MODE, k.secret()); return OK; }
                     else return KM_ERROR_UNSUPPORTED_PADDING_MODE;
                     break;
                 }

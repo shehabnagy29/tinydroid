@@ -92,7 +92,19 @@ pub fn functions(r: &mut dyn Table) {
     r.f("eglGetNativeClientBufferANDROID", |vm, c| Ok(if x!(c, 0) < 4096 { fail(vm, BAD_PARAMETER) } else { x!(c, 0) }));
     for n in ["eglCreateImageKHR", "eglCreateImage"] {
         r.f(n, |vm, c| {
-            let i = match x!(c, 2) as u32 { 0x30b1 => Image::Tex(x!(c, 3) as u32), 0x3140 if x!(c, 3) >= 4096 => Image::Hard(super::pict::held(x!(c, 3))), 0x3140 => return Ok(fail(vm, BAD_PARAMETER)), _ => return Ok(fail(vm, BAD_ATTRIBUTE)) };
+            let i = match x!(c, 2) as u32 {
+                0x30b1 => {
+                    let Some(g) = egl(vm).ctxs.get_mut(&x!(c, 1)) else { return Ok(fail(vm, BAD_CONTEXT)) };
+                    let n = x!(c, 3) as u32;
+                    if g.being(n) { g.flush(); }
+                    let i = if g.gpu.is_some() { Some(Image::Card(crate::gl::host::image(g, n))) } else { g.s().tex.get_mut(&n).filter(|t| t.dim == crate::gl::parse::Dim::D2).and_then(|t| t.common()).map(Image::Tex) };
+                    let Some(i) = i else { return Ok(fail(vm, BAD_PARAMETER)) };
+                    i
+                }
+                0x3140 if x!(c, 3) >= 4096 => Image::Hard(super::pict::held(x!(c, 3))),
+                0x3140 => return Ok(fail(vm, BAD_PARAMETER)),
+                _ => return Ok(fail(vm, BAD_ATTRIBUTE)),
+            };
             let e = egl(vm);
             let h = (1..).map(|k| 0x4000 + k * 16).find(|h| !e.images.contains_key(h)).unwrap();
             e.images.insert(h, i);
@@ -103,17 +115,14 @@ pub fn functions(r: &mut dyn Table) {
     r.0.f("glEGLImageTargetTexture2DOES", |vm, c| {
         let Some(i) = egl(vm).images.get(&x!(c, 1)).cloned() else { return Ok(0) };
         let Some(g) = context(vm) else { return Ok(0) };
-        let n = match i { Image::Tex(n) => n, Image::Hard(h) => {
-            let kind = if x!(c, 0) as u32 == 0x8d65 { 4 } else { 0 };
-            let n = if g.gpu.is_some() { crate::gl::host::bound(g, kind != 0) } else { g.bound(kind) };
-            if n != 0 { into_tex(g, &h.b, n, kind); }
-            return Ok(0);
-        } };
-        if g.gpu.is_some() { crate::gl::host::same(g, x!(c, 0) as u32, n); return Ok(0); }
-        g.dirty = true;
-        let to = g.bound(if x!(c, 0) as u32 == 0x8d65 { 4 } else { 0 });
-        let l = g.s().tex.get(&n).and_then(|t| t.level(0, 0).cloned());
-        if let (Some(l), Some(t)) = (l, g.s().tex.get_mut(&to)) { t.lv = vec![Some(l)]; t.snap = None; t.used = true; }
+        let kind = if x!(c, 0) as u32 == 0x8d65 { 4 } else { 0 };
+        let n = if g.gpu.is_some() { crate::gl::host::bound(g, kind != 0) } else { g.bound(kind) };
+        match i {
+            Image::Hard(h) => if n != 0 { into_tex(g, &h.b, n, kind); },
+            Image::Tex(l) if g.gpu.is_none() => { if g.being(n) { g.flush(); } g.dirty = true; g.s().tex.get_mut(&n).unwrap().join(l); }
+            Image::Card(t) if crate::gl::host::same(g, x!(c, 0) as u32, &t) => {}
+            _ => { g.fail(crate::gl::INVALID_OPERATION); vm.log(5, "gl", "an image of a texture that is out of reach of this context: nothing is seen of it"); }
+        }
         Ok(0)
     });
 }

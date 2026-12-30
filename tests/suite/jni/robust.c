@@ -8,7 +8,7 @@ struct look { int fd; short ask, got; };
 typedef u32 (**tab)();
 int pthread_create(long *, void *, void *(*)(void *), void *), pthread_join(long, void **), usleep(u32), munmap(void *, u64), mprotect(void *, u64, int), dup3(int, int, int), pipe2(int *, int), close(int), *__errno(void);
 int eventfd(unsigned, int), epoll_wait(int, struct event *, int, int), epoll_create1(int), epoll_ctl(int, int, int, struct event *), poll(struct look *, u64, int), posix_memalign(void **, u64, u64);
-int socket(int, int, int), bind(int, const void *, unsigned), listen(int, int), accept(int, void *, void *), connect(int, const void *, unsigned);
+long syscall(long, ...); int socket(int, int, int), bind(int, const void *, unsigned), listen(int, int), accept(int, void *, void *), connect(int, const void *, unsigned);
 void *dlopen(const char *, int), *dlsym(void *, const char *), *mmap(void *, u64, int, int, int, long), *malloc(u64), *realloc(void *, u64), *reallocarray(void *, u64, u64), *memalign(u64, u64), *calloc(u64, u64), *memset(void *, int, u64);
 void free(void *), *pthread_getspecific(int);
 int pthread_key_create(int *, void *), pthread_setspecific(int, const void *);
@@ -102,6 +102,11 @@ int Java_id_tinydroid_suite_Robust_pipe(void **env, void *cls) {
     // whoever is told once of each change is told of each write to an eventfd, also when nobody has read the one before
     { int q = eventfd(0, 0x800), l = epoll_create1(0); struct event e = { 1u << 31 | 1, 5 }, g; u64 one = 1; OK(epoll_ctl(l, 1, q, &e) == 0); OK(epoll_wait(l, &g, 1, 0) == 0);
       for (int k = 0; k < 3; k++) { OK(write(q, &one, 8) == 8); OK(epoll_wait(l, &g, 1, 1000) == 1 && g.data == 5); OK(epoll_wait(l, &g, 1, 0) == 0); } OK(read(q, &one, 8) == 8 && one == 3); close(q); close(l); }
+    // one that is a semaphore gives one at a time
+    { int q = eventfd(2, 0x801); u64 one = 0; for (int k = 0; k < 2; k++) OK(read(q, &one, 8) == 8 && one == 1); OK(read(q, &one, 8) == -1 && *__errno() == 11); close(q); }
+    // whether the kernel has something is found out with flags that none has: an error, and nothing is open afterwards. The answer is the call that takes them
+    { long odd[][5] = { { 19, 0, -1 }, { 20, -1 }, { 24, 0, 60, -1 }, { 26, -1 }, { 59, (long)p, -1 }, { 85, 1, -1 }, { 198, 1, 0x40001 }, { 199, 1, 0x40001, 0, (long)p }, { 242, 0, 0, 0, -1 }, { 278, (long)big, 8, -1 }, { 279, (long)"", -1 } };
+      for (int k = 0; k < sizeof odd / sizeof *odd; k++) { long *o = odd[k]; if (syscall(o[0], o[1], o[2], o[3], o[4]) != -1 || *__errno() != 22) return 2000 + o[0]; } }
     // somebody who only hears of changes takes all who are at the door; whoever comes after that is one
     { struct { unsigned short f; char n[14]; } at = { 1, "\0port-edge" }; int d = socket(1, 0x801, 0), l = epoll_create1(0), c[2], got; struct event e = { 1u << 31 | 1, 6 }, g;
       OK(bind(d, &at, 13) == 0); OK(listen(d, 8) == 0); OK(epoll_ctl(l, 1, d, &e) == 0);

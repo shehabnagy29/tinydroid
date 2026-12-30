@@ -69,9 +69,9 @@ pub fn functions(r: &mut dyn Table) {
     r.f("AndroidBitmap_getHardwareBuffer", |vm, c| { let o = deref(vm, c, x!(c, 1)); if o == 0 { return no(1); } let h = vm.get_field(o, "mNativePtr") as i64; if !crate::fw::graphics::bmp(h).hard.get() { return no(1); } crate::fw::graphics::fat(h); let b = crate::fw::graphics::bmp(h).clone(); put64(x!(c, 2), Rc::into_raw(Hard::of(b, 0)) as u64); Ok(0) });
 
     // ---- ASharedMemory ----
-    r.f("ASharedMemory_create", |vm, c| { let n = x!(c, 1); if n == 0 { return no(22); } match shared(vm, n) { Ok(fd) => Ok(fd as u64), Err(e) => no(e) } });
+    r.f("ASharedMemory_create", |vm, c| { let n = x!(c, 1); if n == 0 { return no(22); } match shared(vm, &unsafe { cstr(x!(c, 0)) }, n) { Ok(fd) => Ok(fd as u64), Err(_) => no(1) } });
     r.f("ASharedMemory_getSize", |vm, c| Ok(shared_size(vm, x!(c, 0) as i32).unwrap_or(0)));
-    r.f("ASharedMemory_setProt", |vm, c| if shared_prot(vm, x!(c, 0) as i32, x!(c, 1) as i32) { Ok(0) } else { no(22) });
+    r.f("ASharedMemory_setProt", |vm, c| if shared_prot(vm, x!(c, 0) as i32, x!(c, 1) as i32).is_ok() { Ok(0) } else { no(1) });
     r.f("ASharedMemory_dupFromJava", |vm, c| { let o = deref(vm, c, x!(c, 1)); if o == 0 { return no(1); } let f = vm.get_field(o, "mFileDescriptor") as crate::heap::Ref; let fd = fd_int(vm, f); match vm.ext.files.get(fd) { Ok(f) => Ok(vm.ext.files.add_fd(f) as u64), Err(e) => no(e) } });
 
     // ---- ASurfaceTexture ----
@@ -90,7 +90,7 @@ pub fn functions(r: &mut dyn Table) {
     fn whole(v: Vec<u8>, out: u64) -> NRes { let b = v.into_boxed_slice(); let d = unsafe { std::slice::from_raw_parts(b.as_ptr(), b.len()) }; decoder(d, Some(b), out) }
     r.f("AImageDecoder_createFromFd", |vm, c| {
         let fd = x!(c, 0) as i32;
-        let n = vm.ext.files.fstat(fd).map_or(0, |s| s.size);
+        let n = vm.ext.files.length(fd).unwrap_or(0);
         let p = vm.ext.files.seek(fd, 0, 1).unwrap_or(0);
         let all = (n - p.min(n)) as usize;
         let mut v = vec![0; all.min(64)];

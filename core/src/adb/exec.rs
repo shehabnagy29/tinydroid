@@ -101,7 +101,7 @@ fn settle(vm: &mut Vm) -> bool { let l = vm.ext.files.left.take(); let any = !l.
 fn io_of(vm: &Vm, f: &Fd, out: bool) -> Io {
     match &f.borrow().kind {
         FKind::Log(p) => Io::Say(*p),
-        FKind::File(_) | FKind::Chan(..) => Io::Open(Rc::new(Held { left: vm.ext.files.left.clone(), f: Some(f.clone()) })),
+        FKind::File(_) | FKind::Mem(_) | FKind::Chan(..) => Io::Open(Rc::new(Held { left: vm.ext.files.left.clone(), f: Some(f.clone()) })),
         FKind::Pty(e) if out => Io::Tty(e.p.out.clone()),
         _ => Io::Null,
     }
@@ -134,7 +134,7 @@ pub fn launch(vm: &mut Vm, who: crate::a64::child::Who, argv: Vec<String>, env: 
     for (n, x) in more.iter().take(16) {
         let same = |y: &Fd| Rc::ptr_eq(x, y);
         let twin = f.iter().position(|y| y.as_ref().is_some_and(same)).map(|i| i as i32).or_else(|| more.iter().find(|y| same(&y.1)).map(|y| y.0).filter(|y| y != n));
-        let k = match &x.borrow().kind { _ if twin.is_some() => "", FKind::Pty(e) if !e.master => "t", FKind::Chan(Some(_), None) => "r", FKind::Chan(None, _) => "w", FKind::Chan(..) => "b", FKind::File(_) | FKind::Null => ["r", "w", "b", "b"][x.borrow().flags as usize & 3], _ => continue };
+        let k = match &x.borrow().kind { _ if twin.is_some() => "", FKind::Pty(e) if !e.master => "t", FKind::Chan(Some(_), None) => "r", FKind::Chan(None, _) => "w", FKind::Chan(..) => "b", FKind::File(_) | FKind::Mem(_) | FKind::Null => ["r", "w", "b", "b"][x.borrow().flags as usize & 3], _ => continue };
         let io = if matches!(k, "r" | "w" | "b") { io_of(vm, x, k == "w") } else { Io::Null };
         cx.0.more.borrow_mut().push((twin.map_or(format!("{n} {k}"), |t| format!("{n} {t}")), io));
     }

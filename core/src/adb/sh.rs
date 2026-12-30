@@ -393,12 +393,12 @@ pub fn like(p: &str, s: &str) -> bool { glob(&plain(p), &s.chars().collect::<Vec
 #[derive(Clone)]
 pub struct Sh {
     pub cx: Cx, pub vars: BTreeMap<String, String>, pub exported: std::collections::BTreeSet<String>, pub cwd: String, pub status: i32, pub args: Vec<String>,
-    funcs: BTreeMap<String, Rc<Node>>, /* exit asked for */ pub over: Option<i32>, /* break or continue: how many loops, which */ pub jump: Option<(u32, bool)>, pub back: Option<i32>, /* it has read commands, and is not only there to start one program */ pub reads: bool, deep: u32, pub flags: String, /* whom it belongs to */ pub uid: u32,
+    funcs: BTreeMap<String, Rc<Node>>, /* exit asked for */ pub over: Option<i32>, /* break or continue: how many loops, which */ pub jump: Option<(u32, bool)>, pub back: Option<i32>, /* it has read commands, and is not only there to start one program */ pub reads: bool, deep: u32, pub flags: String, /* whom it belongs to */ pub uid: u32, /* its `logcat` goes on in the process of the next app */ pub stays: bool,
 }
 type Fut<'a, T> = Pin<Box<dyn Future<Output = T> + 'a>>;
 impl Sh {
     pub fn new(cx: Cx) -> Sh {
-        let mut s = Sh { cx, vars: BTreeMap::new(), exported: Default::default(), cwd: "/".into(), status: 0, args: vec!["sh".into()], funcs: BTreeMap::new(), over: None, jump: None, back: None, reads: false, deep: 0, flags: String::new(), uid: 0 };
+        let mut s = Sh { cx, vars: BTreeMap::new(), exported: Default::default(), cwd: "/".into(), status: 0, args: vec!["sh".into()], funcs: BTreeMap::new(), over: None, jump: None, back: None, reads: false, deep: 0, flags: String::new(), uid: 0, stays: false };
         for (k, v) in [("PATH", "/product/bin:/apex/com.android.runtime/bin:/apex/com.android.art/bin:/system/bin:/vendor/bin"), ("HOME", "/"), ("SHELL", "/system/bin/sh"), ("HOSTNAME", "tinydroid"), ("TMPDIR", "/data/local/tmp"), ("ANDROID_ROOT", "/system"), ("ANDROID_DATA", "/data"), ("ANDROID_STORAGE", "/storage"), ("EXTERNAL_STORAGE", "/sdcard"), ("ANDROID_ART_ROOT", "/apex/com.android.art"), ("ANDROID_BOOTLOGO", "1"), ("TERM", "dumb")] { s.vars.insert(k.into(), v.into()); s.exported.insert(k.into()); }
         let u = s.cx.uid();
         s.turn(u);
@@ -693,6 +693,14 @@ pub fn math(sh: &mut Sh, s: &str) -> Result<i64, String> {
 pub fn num(t: &str) -> Option<i64> { let (n, t) = t.strip_prefix('-').map_or((false, t), |t| (true, t)); let v = if let Some(h) = t.strip_prefix("0x").or(t.strip_prefix("0X")) { i64::from_str_radix(h, 16).ok()? } else if t.len() > 1 && t.starts_with('0') { i64::from_str_radix(t, 8).ok()? } else { t.parse().ok()? }; Some(if n { -v } else { v }) }
 
 // ---- a session ----
+/// Is `logcat` the last thing that this does, straight to whoever has asked? Then the next process can go on with it, and nothing is left out.
+fn stays(cmd: &str) -> bool {
+    if cmd.matches("logcat").count() != 1 { return false; }
+    let last = match Parser::parse(cmd) { Ok(Node::Seq(mut v)) => v.pop(), n => n.ok() };
+    let Some(Node::Cmd(_, w, r)) = last else { return false };
+    let is = |i: usize, t: &str| matches!(w.get(i).map(|w| &w[..]), Some([Part::Lit(s)]) if s == t);
+    (is(0, "logcat") || is(0, "exec") && is(1, "logcat")) && r.iter().all(|r| r.0 == 2)
+}
 /// Run what adb asks for. With the second version of the protocol, input comes in packets and the exit code goes back.
 pub async fn session(cx: Cx, o: &[String], cmd: &str, rx: Rc<Pipe>, tx: Rc<Pipe>) {
     let has = |k: &str| o.iter().any(|x| x == k);
@@ -718,7 +726,7 @@ pub async fn session(cx: Cx, o: &[String], cmd: &str, rx: Rc<Pipe>, tx: Rc<Pipe>
         std::future::pending().await
     });
     let mut run: Pin<Box<dyn Future<Output = i32> + '_>> = Box::pin(async {
-        if !tty { if cmd.is_empty() { return program(&mut sh, fd).await; } let r = sh.eval(cmd, fd).await; return sh.over.unwrap_or(r); }
+        if !tty { if cmd.is_empty() { return program(&mut sh, fd).await; } sh.stays = stays(cmd); let r = sh.eval(cmd, fd).await; return sh.over.unwrap_or(r); }
         let mut app = None;
         match nested(&sh, cmd, &fd).await { Some(Ok(n)) => (sh, app) = n, Some(Err(c)) => return c, None if cmd.is_empty() => {} None => return watch(&mut sh, cmd, &inp, &fd, &mut vec![]).await }
         let (cx, mut ahead) = (sh.cx.clone(), vec![]);
@@ -892,6 +900,12 @@ async fn edit(sh: &Sh, prompt: &str, inp: &Pipe, o: &Io, hist: &mut Vec<String>,
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// Which commands can go on in the process of the next app
+    #[test]
+    fn what_stays() {
+        for s in ["logcat", "logcat -v time -T '12-29 15:09:46.000'", "export ANDROID_LOG_TAGS=\"\"; exec logcat -v raw '-s' 'a:V'", "logcat 2>&1", "logcat 2>/dev/null"] { assert!(stays(s), "{s}"); }
+        for s in ["", "logcat | grep a", "logcat > /sdcard/a", "logcat -m 1; echo b", "(logcat)", "x=$(logcat -m 1)", "logcat -m 1; logcat", "echo logcat", "logcat &", "sleep 1 && logcat", "logcat '"] { assert!(!stays(s), "{s}"); }
+    }
     #[test]
     fn language() {
         for s in ["echo a b", "a=1; if [ $a = 1 ]; then echo x; elif true; then y; else z; fi", "for i in 1 2 3; do echo $i; done | sort", "while read l; do echo \"$l\"; done < /x", "case $x in a|b) echo 1;; *) echo 2;; esac", "f() { echo $1; }; f 2>&1 >/dev/null", "( cd /; ls ) && echo ${a:-b} $((1 + 2)) `id`", "cat <<E\nhello $x\nE\necho 2", "! true", "export A=\"x y\"; exec logcat -v 'a b'"] { assert!(Parser::parse(s).is_ok(), "{s}: {:?}", Parser::parse(s).err()); }

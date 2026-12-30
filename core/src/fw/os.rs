@@ -72,8 +72,8 @@ fn clear(vm: &mut Vm, p: &mut Parcel) { for g in p.objs.drain(..) { vm.drop_glob
 // ---- looper ----
 pub enum Cb { Vsync(u32), Input(u32, InputEv), Call(u32, &'static str, &'static str, Vec<u32>) }
 #[derive(Clone, Copy, Debug)]
-/// `down` in ms, `time` in ns
-pub struct InputEv { pub action: i32, pub x: f32, pub y: f32, pub down: i64, pub time: i64, pub key: i32, pub meta: i32 }
+/// `time` in ns, `meta`: what is held with a key, and with a finger (`key` is 0) which one it is: 0 for that of the mouse, others for keys that stand for one (keymap.rs)
+pub struct InputEv { pub action: i32, pub x: f32, pub y: f32, pub time: i64, pub key: i32, pub meta: i32 }
 #[derive(Default)]
 pub struct Looper { pub woken: bool, pub polling: bool, pub cbs: VecDeque<Cb>, pub timers: Vec<(u64, u32)>, /* the beat it heard of last, and the work of its thread until then */ pub beat: u64, pub spent: u64, deadline: u64, /* the last picture is just done; what was let through since */ late: bool, early: u32, pub tid: u32, pub fds: Vec<Watch>, /* files that MessageQueue wants to hear about, and what of them: 1 something to read, 2 room to write */ pub heard: Vec<Heard> }
 /// A file and not its number: when nobody has it open any more nothing is heard of it, whoever gets the number next. (As epoll does it.)
@@ -401,6 +401,9 @@ pub fn register(n: &mut Nats) {
             "toast" => { let (ms, t) = v.split_once(' ').unwrap_or(("2000", v)); let ms = ms.parse().unwrap_or(2000); let t = t.to_string(); super::sysui::toast(vm, &t, ms); }
             // (the host has texts of its own: around the window, on the page of --serve)
             "language" => { crate::lang::speak(v); vm.ext.fw.cmds.push(s.clone()); }
+            // the map of the keys has changed, or somebody makes it now
+            "keys" => crate::keymap::begin(vm, v == "edit"),
+            "typing" => { crate::keymap::typing(vm, v == "1"); vm.ext.fw.cmds.push(s.clone()); }
             // the windows have their new size: show them
             "seen" => { let w = &mut vm.ext.fw.screen.wait; *w = (*w).min(1); }
             _ => vm.ext.fw.cmds.push(s.clone()),
@@ -467,7 +470,8 @@ pub fn register(n: &mut Nats) {
         Ok(vm.arr_refs(c, &[n, v]) as u64)
     });
     n.n("named", |vm, a| { let (n, at) = (vm.str_get(a.r(0)), vm.str_get(a.r(1))); vm.ext.files.fs.name(&n, &at); Ok(0) });
-    n.n("setPackage", |vm, a| { vm.ext.fw.pkg = vm.str_get(a.r(0)); *vm.ext.files.watch.who.borrow_mut() = vm.ext.fw.pkg.clone(); let (p, f) = (vm.ext.fw.pkg.clone(), vm.str_get(a.r(1))); crate::robot::begin(vm, &p, &f); Ok(0) });
+    n.n("setPackage", |vm, a| { vm.ext.fw.pkg = vm.str_get(a.r(0)); *vm.ext.files.watch.who.borrow_mut() = vm.ext.fw.pkg.clone(); let (p, f) = (vm.ext.fw.pkg.clone(), vm.str_get(a.r(2))); crate::robot::begin(vm, &p, &f); crate::keymap::begin(vm, false); let (v, own) = (if a.r(1) == 0 { String::new() } else { vm.str_get(a.r(1)) }, crate::robot::own(vm)); vm.host.runs(&p, &v, own); Ok(0) });
+    n.n("thrown", |vm, a| { crate::fall::thrown(vm, a.r(0)); Ok(0) });
     n.n("robot", |vm, _| Ok(crate::robot::refused(vm).map_or(0, |s| vm.str_new(&s)) as u64));
     n.n("eager", |vm, a| { vm.ext.files.watch.eager.set(a.i(0) != 0); Ok(0) });
     n.n("trim", |vm, _| { vm.ext.fw.trim = true; vm.heap.gc_request = true; Ok(0) });

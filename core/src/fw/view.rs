@@ -86,6 +86,11 @@ pub fn grab(vm: &mut Vm) -> Option<Vec<u32>> {
         _ => { s.grab = Grab::Wanted; s.damage = IRect::new(0, 0, s.w, s.h); rt_schedule(vm); None }
     }
 }
+/// Why a part of such a picture is black, if a window on the screen forbids pictures. Whoever sees only the picture takes it for an app that draws nothing.
+pub fn veiled(vm: &Vm) -> Option<String> {
+    let s = &vm.ext.fw.screen;
+    flatten(vm, None, &IRect::new(0, 0, s.w, s.h)).iter().find(|v| v.secret()).map(|v| format!("{} forbids pictures (FLAG_SECURE): it is black in them, but not on the screen", v.s.borrow().name))
+}
 
 /// Ask for a compositor pass at the next frame.
 pub fn rt_schedule(vm: &mut Vm) {

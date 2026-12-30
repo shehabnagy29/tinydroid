@@ -16,7 +16,36 @@ class Keys {
     static final byte[] M = "a secret message that is long enough for several blocks".getBytes();
     static KeyStore store() throws Exception { KeyStore k = KeyStore.getInstance("AndroidKeyStore"); k.load(null); return k; }
 
+    static final char[] WORD = "changeit".toCharArray();
+    /** A key store as an app brings one along. The server has made it. */
+    static KeyStore bag(String kind, String name, char[] word) throws Exception { KeyStore k = KeyStore.getInstance(kind); k.load(new java.io.ByteArrayInputStream(Suite.get("http://10.0.2.2:" + Suite.prop("debug.port") + "/" + name, null)), word); return k; }
+    static javax.net.ssl.TrustManager[] trust(KeyStore k) throws Exception { javax.net.ssl.TrustManagerFactory t = javax.net.ssl.TrustManagerFactory.getInstance(javax.net.ssl.TrustManagerFactory.getDefaultAlgorithm()); t.init(k); return t.getTrustManagers(); }
+    static javax.net.ssl.KeyManager[] shown(KeyStore k, char[] word) throws Exception { javax.net.ssl.KeyManagerFactory f = javax.net.ssl.KeyManagerFactory.getInstance(javax.net.ssl.KeyManagerFactory.getDefaultAlgorithm()); f.init(k, word); return f.getKeyManagers(); }
+    /** Who the server says has come, and with which version of TLS */
+    static String who(String port, String version, KeyStore own, char[] word, KeyStore trust) throws Exception {
+        javax.net.ssl.SSLContext x = javax.net.ssl.SSLContext.getInstance(version); x.init(own == null ? null : shown(own, word), trust(trust), null); return new String(Suite.get("https://10.0.2.2:" + Suite.prop(port) + "/who", x.getSocketFactory()));
+    }
+
     static void all(Suite s) {
+        if (!Suite.prop("debug.mutual").isEmpty()) s.test("a server that asks who comes", () -> {
+            KeyStore ca = KeyStore.getInstance(KeyStore.getDefaultType()); ca.load(null, null); ca.setCertificateEntry("ca", Suite.cert(Suite.get("http://10.0.2.2:" + Suite.prop("debug.port") + "/ca.pem", null)));
+            KeyStore rsa = bag("PKCS12", "rsa.p12", WORD), ec = bag("PKCS12", "ec.p12", WORD), both = bag("BKS", "client.bks", WORD), phone = store(); List<String> names = Collections.list(both.aliases()); Collections.sort(names); eq(names, Arrays.asList("ec", "old", "rsa"));
+            for (String a : Collections.list(phone.aliases())) phone.deleteEntry(a);
+            for (String v : new String[] { "TLSv1.2", "TLSv1.3" }) {
+                try { who("debug.mutual", v, null, null, ca); eq(1, 2); } catch (java.io.IOException e) { }
+                eq(who("debug.mutual", v, rsa, WORD, ca), "client with rsa " + v); eq(who("debug.mutual", v, ec, WORD, ca), "client with ec " + v);
+                for (String n : new String[] { "rsa", "ec" }) {
+                    // out of the store of an app into one in memory, and into the one of the phone, which does not give the key away again
+                    KeyStore one = KeyStore.getInstance("BKS"); one.load(null, null); one.setKeyEntry(n, both.getKey(n, WORD), WORD, both.getCertificateChain(n)); eq(who("debug.mutual", v, one, WORD, ca), "client with " + n + " " + v);
+                    phone.setKeyEntry(n, both.getKey(n, WORD), null, both.getCertificateChain(n)); eq(who("debug.mutual", v, phone, null, ca), "client with " + n + " " + v); phone.deleteEntry(n);
+                }
+                // a server whose certificate has expired and is signed by itself: nobody goes there but an app that brings along just this one as what it trusts
+                try { who("debug.expired", v, both, WORD, ca); eq(1, 2); } catch (javax.net.ssl.SSLHandshakeException e) { } String w = who("debug.expired", v, both, WORD, both); eq(w.startsWith("client with ") && w.endsWith(v), true);
+            }
+            javax.net.ssl.X509KeyManager m = (javax.net.ssl.X509KeyManager) shown(both, WORD)[0]; Principal by = ((java.security.cert.X509Certificate) both.getCertificateChain("ec")[1]).getSubjectX500Principal(), other = ((java.security.cert.X509Certificate) ca.getCertificate("ca")).getSubjectX500Principal();
+            for (String n : new String[] { "rsa", "ec" }) { eq(m.chooseClientAlias(new String[] { n.toUpperCase() }, new Principal[] { other, by }, null), n); eq(m.chooseClientAlias(new String[] { n.toUpperCase() }, new Principal[] { other }, null), null); }
+            try { bag("BKS", "client.bks", "wrong".toCharArray()); eq(1, 2); } catch (java.io.IOException e) { }
+        });
         s.test("keystore: secret keys", () -> {
             List<String> names = new ArrayList<>(); for (Provider p : Security.getProviders()) names.add(p.getName());
             eq(names, Arrays.asList("AndroidNSSP", "AndroidOpenSSL", "CertPathProvider", "AndroidKeyStoreBCWorkaround", "BC", "HarmonyJSSE", "AndroidKeyStore"));

@@ -201,7 +201,7 @@ public abstract class Wm extends IWindowManager.Stub {
         g.sc = s; g.cx = cx; g.cy = cy; g.data = data; g.x = x + w.frame.left; g.y = y + w.frame.top;
         // the finger belongs to what is dragged now. (The view may still be busy with the event that began it)
         Win t = touch;
-        { tell(-1); touch = null; long now = SystemClock.uptimeMillis(); new Handler(Boot.looper).post(() -> { if (wins.contains(t)) motion(t, MotionEvent.ACTION_CANCEL, g.x, g.y, now, now); }); }
+        { tell(-1); touch = null; tips.removeIf(f -> f.w == t); long now = SystemClock.uptimeMillis(); new Handler(Boot.looper).post(() -> { if (wins.contains(t)) motion(t, MotionEvent.ACTION_CANCEL, g.x, g.y, now, now); }); }
         drag = g;
         shadow(g);
         for (Win k : new ArrayList<>(wins)) if (k.shown() && k.in != null) { g.told.add(k); say(k, DragEvent.ACTION_DRAG_STARTED, g, false); }
@@ -299,75 +299,94 @@ public abstract class Wm extends IWindowManager.Stub {
     void appVisible(IBinder t, boolean v) { for (Win w : new ArrayList<>(wins)) if (w.a.token == t) try { w.client.dispatchAppVisibility(v); } catch (RemoteException e) { } }
 
     // ---- input ----
-    static final MotionEvent.PointerProperties[] pp = { new MotionEvent.PointerProperties() };
-    static final MotionEvent.PointerCoords[] pc = { new MotionEvent.PointerCoords() };
-    /** Every pointer and key event of the machine comes through here. Called by the runtime. */
-    static void input(int action, float x, float y, long down, long at, int key, int meta) {
+    /** A finger that is down: whose it is (0: that of the mouse, others are those of keys, core/src/keymap.rs), its number for apps, the window that it came down on, since when that
+     *  one has fingers, and when (ns) and where on the screen it was when the window last heard of it */
+    private static final class Tip { int who, id; Win w; long down, at; float x, y; }
+    private final ArrayList<Tip> tips = new ArrayList<>();
+    private Tip tip(int who) { for (Tip f : tips) if (f.who == who) return f; return null; }
+    /** As many as a screen of glass knows */
+    private static final int TIPS = 10;
+    private static final MotionEvent.PointerProperties[] pp = new MotionEvent.PointerProperties[TIPS];
+    private static final MotionEvent.PointerCoords[] pc = new MotionEvent.PointerCoords[TIPS];
+    /** Every pointer and key event of the machine comes through here. With a finger there stands which one it is in the place of the keys that are held. Called by the runtime. */
+    static void input(int action, float x, float y, long at, int key, int meta) {
         Wm w = get();
-        // `at` is in ns, `down` as an app is told
+        // `at` is in ns, an app is told ms
         long time = at / 1000000;
-        if (key != 0) { int k = w.shortcut(action, key, meta); if (k != key) meta &= ~KeyEvent.META_META_MASK; if (k == KeyEvent.KEYCODE_HOME) home(action); else w.key(action, k, down, time, meta); return; }
-        if (w.drag != null && action != 0) { w.draw(action, x, y); return; }
-        if (action == 0 && w.wheels) w.lift.run();
+        if (key != 0) { int k = w.shortcut(action, key, meta); if (k != key) meta &= ~KeyEvent.META_META_MASK; if (k == KeyEvent.KEYCODE_HOME) home(action); else w.key(action, k, time, time, meta); return; }
+        if (w.drag != null && action != 0 && meta == 0) { w.draw(action, x, y); return; }
+        if (action == 0 && meta == 0 && w.wheels) w.lift.run();
         if (action != 2) w.tell(-1);
-        if (action == 0) { w.lt = at; w.lx = x; w.ly = y; w.touch = w.hit((int) x, (int) y); if (android.os.SystemProperties.getBoolean("debug.touch", false)) for (Win i : w.sorted()) Log.i("tinydroid", (i == w.touch ? "touch -> " : "         ") + i.a.getTitle() + " " + i.frame + " type " + i.a.type + " flags " + Integer.toHexString(i.a.flags) + (i.shown() ? "" : " hidden")); }
-        Win t = w.touch;
-        if (t == null) return;
-        if (action == 2) { w.move(t, x, y, down, at); return; }
-        w.motion(t, action, x, y, down, time);
-        if (action == 1 || action == 3) w.touch = null;
+        Tip f = w.tip(meta);
+        if (action == 0) {
+            if (f != null) w.tips.remove(f);
+            Win t = w.tips.size() == TIPS ? null : w.hit((int) x, (int) y);
+            if (meta == 0) w.touch = t;
+            if (android.os.SystemProperties.getBoolean("debug.touch", false)) for (Win i : w.sorted()) Log.i("tinydroid", (i == t ? "touch -> " : "         ") + i.a.getTitle() + " " + i.frame + " type " + i.a.type + " flags " + Integer.toHexString(i.a.flags) + (i.shown() ? "" : " hidden"));
+            if (t == null) return;
+            f = new Tip();
+            f.who = meta; f.w = t; f.down = time;
+            // the first one of a window begins something new there, and the first number that is free is its own
+            int ids = 0;
+            for (Tip o : w.tips) { ids |= 1 << o.id; if (o.w == t) f.down = Math.min(f.down, o.down); }
+            f.id = Integer.numberOfTrailingZeros(~ids);
+            w.tips.add(f);
+        }
+        if (f == null) return;
+        if (action == 2) { w.move(f, x, y, at); return; }
+        f.at = at; f.x = x; f.y = y;
+        w.motion(f, action, time);
+        if (action == 1 || action == 3) { w.tips.remove(f); if (meta == 0) w.touch = null; }
     }
 
     // ---- moves of a finger. They come when the mouse says so, and pictures when the monitor does. As on a phone they wait until the app begins with a picture,
     // which then hears all of them at once, and the last one says where the finger was at just the moment that the picture shows. So things under a finger
     // move evenly, even if an app does not begin with all of its pictures in time. ----
-    /** The window that they are for, how many there are, when each was (ns) and where on the screen, when the finger came down, whether the window knows that there are some */
-    private Win moved; private int moves; private final long[] mt = new long[32]; private final float[] mx = new float[32], my = new float[32]; private long mdown; private boolean told;
-    /** The last one that the app has heard of */
-    private long lt; private float lx, ly;
-    private void move(Win t, float x, float y, long down, long at) {
-        if (t != moved || moves == mt.length) tell(-1);
-        moved = t; mdown = down;
+    /** The finger that they are of, how many there are, when each was (ns) and where on the screen, and whether the window knows that there are some */
+    private Tip moved; private int moves; private final long[] mt = new long[32]; private final float[] mx = new float[32], my = new float[32]; private boolean told;
+    private void move(Tip f, float x, float y, long at) {
+        if (f != moved || moves == mt.length) tell(-1);
+        moved = f;
         mt[moves] = at; mx[moves] = x; my[moves++] = y;
         if (told) return;
         told = true;
         // most answer by asking for them when the next picture begins, some at once
-        if (!Sys.moves(t.in, InputDevice.SOURCE_TOUCHSCREEN)) { told = false; moves = 0; }
+        if (!Sys.moves(f.w.in, InputDevice.SOURCE_TOUCHSCREEN)) { told = false; moves = 0; }
     }
     /** A window asks for its moves: those until the moment that its next picture shows, or all there are (-1). Called by the runtime. */
-    static boolean moves(long channel, long frame) { Wm w = me; return w != null && w.moves > 0 && Sys.channel(w.moved.in) == channel && w.tell(frame); }
+    static boolean moves(long channel, long frame) { Wm w = me; return w != null && w.moves > 0 && Sys.channel(w.moved.w.in) == channel && w.tell(frame); }
     private boolean tell(long frame) {
         int n = moves, k = n;
         if (n == 0) return false;
+        Tip l = moved;
         float x = 0, y = 0;
         boolean between = false;
         if (frame >= 0) {
             for (k = 0; k < n && mt[k] <= frame; ) k++;
             if (k < n) {
-                long a = k > 0 ? mt[k - 1] : lt;
-                float ax = k > 0 ? mx[k - 1] : lx, ay = k > 0 ? my[k - 1] : ly, f = (float) (frame - a) / (mt[k] - a);
+                long a = k > 0 ? mt[k - 1] : l.at;
+                float ax = k > 0 ? mx[k - 1] : l.x, ay = k > 0 ? my[k - 1] : l.y, f = (float) (frame - a) / (mt[k] - a);
                 // nobody knows where it was before that: then there is nothing to wait for
                 if (frame <= a) k = n; else { x = ax + (mx[k] - ax) * f; y = ay + (my[k] - ay) * f; between = true; }
             }
         }
         MotionEvent e = null;
         for (int i = 0; i < k || i == k && between; i++) {
-            if (i < k) { lt = mt[i]; lx = mx[i]; ly = my[i]; } else { lt = frame; lx = x; ly = y; }
-            finger(lx, ly, 1);
-            if (e == null) e = MotionEvent.obtain(mdown, lt / 1000000, 2, 1, pp, pc, 0, 0, 1f, 1f, 1, 0, InputDevice.SOURCE_TOUCHSCREEN, 0); else e.addBatch(lt / 1000000, pc, 0);
+            if (i < k) { l.at = mt[i]; l.x = mx[i]; l.y = my[i]; } else { l.at = frame; l.x = x; l.y = y; }
+            int m = points(l, 1);
+            if (e == null) e = event(l.down, l.at / 1000000, 2, m); else e.addBatch(l.at / 1000000, pc, 0);
         }
         moves = n - k;
         System.arraycopy(mt, k, mt, 0, moves); System.arraycopy(mx, k, mx, 0, moves); System.arraycopy(my, k, my, 0, moves);
         if (moves == 0) told = false;
-        e.offsetLocation(-moved.frame.left, -moved.frame.top);
-        if (!Sys.send(moved.in, e)) e.recycle();
+        send(l.w, e);
         return true;
     }
 
     // ---- the wheel of a mouse is a finger that drags. It does not jump from notch to notch: it follows, and slows down where it is to go. ----
-    private boolean wheels, rolls; private float wx, wy, tox, toy, slow; private long wat, wdown;
+    private boolean wheels, rolls; private float wx, wy, tox, toy, slow; private long wat;
     private Handler hand;
-    private final Runnable lift = () -> { if (!wheels) return; wheels = false; input(1, wx, wy, wdown, System.nanoTime(), 0, 0); };
+    private final Runnable lift = () -> { if (!wheels) return; wheels = false; input(1, wx, wy, System.nanoTime(), 0, 0); };
     private final Runnable roll = this::roll;
     /** "x y dx dy notch": where the mouse is and how far to go; notch 0: small steps, from something that is smooth itself. Called by the runtime. */
     static void wheel(String s) {
@@ -378,10 +397,10 @@ public abstract class Wm extends IWindowManager.Stub {
         if (!w.wheels) {
             // there is a finger already
             if (w.touch != null) return;
-            input(0, x, y, now / 1000000, now, 0, 0);
+            input(0, x, y, now, 0, 0);
             if (w.touch == null) return;
             w.wheels = true;
-            w.wx = w.tox = x; w.wy = w.toy = y; w.wdown = now / 1000000;
+            w.wx = w.tox = x; w.wy = w.toy = y;
             // so far a finger goes before anything moves: that is not to be missing
             float slop = 8 * Sys.display()[2] / 160f + 1;
             dx += Math.signum(dx) * slop; dy += Math.signum(dy) * slop;
@@ -395,7 +414,8 @@ public abstract class Wm extends IWindowManager.Stub {
     private void next() { rolls = true; Choreographer.getInstance().postCallback(Choreographer.CALLBACK_INPUT, roll, null); }
     private void roll() {
         rolls = false;
-        if (!wheels || touch == null) { wheels = false; return; }
+        Tip f = tip(0);
+        if (!wheels || f == null) { wheels = false; return; }
         long t = Choreographer.getInstance().getFrameTimeNanos();
         float k = t <= wat ? 0 : 1 - (float) Math.exp((wat - t) / slow);
         wat = Math.max(t, wat);
@@ -403,20 +423,30 @@ public abstract class Wm extends IWindowManager.Stub {
         boolean there = Math.abs(tox - wx) < 0.5f && Math.abs(toy - wy) < 0.5f;
         if (there) { wx = tox; wy = toy; }
         // (the picture may have begun before the finger came down)
-        motion(touch, 2, wx, wy, wdown, wat / 1000000);
+        tell(-1);
+        f.at = wat; f.x = wx; f.y = wy;
+        motion(f, 2, wat / 1000000);
         // the next notch goes on with the same finger if it comes soon
         if (there) hand.postDelayed(lift, 120); else next();
     }
-    private static void finger(float x, float y, float pressure) {
-        pp[0].id = 0; pp[0].toolType = MotionEvent.TOOL_TYPE_FINGER;
-        pc[0].clear(); pc[0].x = x; pc[0].y = y; pc[0].pressure = pressure; pc[0].size = 0.05f; pc[0].touchMajor = pc[0].touchMinor = 20;
+    private static void finger(int i, int id, float x, float y, float pressure) {
+        if (pp[i] == null) { pp[i] = new MotionEvent.PointerProperties(); pc[i] = new MotionEvent.PointerCoords(); }
+        pp[i].id = id; pp[i].toolType = MotionEvent.TOOL_TYPE_FINGER;
+        pc[i].clear(); pc[i].x = x; pc[i].y = y; pc[i].pressure = pressure; pc[i].size = 0.05f; pc[i].touchMajor = pc[i].touchMinor = 20;
     }
-    private void motion(Win t, int action, float x, float y, long down, long time) {
-        finger(x, y, action == 1 ? 0 : 1);
-        MotionEvent e = MotionEvent.obtain(down, time, action, 1, pp, pc, 0, 0, 1f, 1f, 1, 0, InputDevice.SOURCE_TOUCHSCREEN, 0);
-        e.offsetLocation(-t.frame.left, -t.frame.top);
-        if (!Sys.send(t.in, e)) e.recycle();
+    /** All fingers that this one's window has: how many. This one presses so much. */
+    private int points(Tip f, float pressure) { int n = 0; for (Tip o : tips) if (o.w == f.w) finger(n++, o.id, o.x, o.y, o == f ? pressure : 1); return n; }
+    private static MotionEvent event(long down, long time, int action, int n) { return MotionEvent.obtain(down, time, action, n, pp, pc, 0, 0, 1f, 1f, 1, 0, InputDevice.SOURCE_TOUCHSCREEN, 0); }
+    private static void send(Win t, MotionEvent e) { e.offsetLocation(-t.frame.left, -t.frame.top); if (!Sys.send(t.in, e)) e.recycle(); }
+    /** One finger does something, and its window hears of it together with all others that it has. */
+    private void motion(Tip f, int action, long time) {
+        int n = points(f, action == 1 ? 0 : 1), i = 0;
+        for (Tip o : tips) { if (o == f) break; if (o.w == f.w) i++; }
+        // (one of several that nobody wants any more just lifts)
+        if (n > 1 && action != 2) action = (action == 0 ? MotionEvent.ACTION_POINTER_DOWN : MotionEvent.ACTION_POINTER_UP) | i << MotionEvent.ACTION_POINTER_INDEX_SHIFT;
+        send(f.w, event(f.down, time, action, n));
     }
+    private void motion(Win t, int action, float x, float y, long down, long time) { finger(0, 0, x, y, 1); send(t, event(down, time, action, 1)); }
     private Win hit(int x, int y) {
         for (Win w : sorted()) {
             int f = w.a.flags;
@@ -542,7 +572,7 @@ public abstract class Wm extends IWindowManager.Stub {
     }
     public boolean injectInputAfterTransactionsApplied(InputEvent e, int mode) { if (Probe.now != null) Probe.robot(); return inject(e, mode); }
     /** Does whoever sits there use fingers, or keys? What has the focus is only shown for the latter. */
-    boolean fingers = true;
+    boolean fingers = !Boot.tv();
     public void setInTouchMode(boolean on) { fingers = on; }
     private boolean frozen;
     public void freezeRotation(int r) { frozen = true; int k = r < 0 ? Sys.display()[4] : r; new Handler(Boot.looper).post(() -> { user = k; Atm.get().follow(); }); }
@@ -624,6 +654,8 @@ public abstract class Wm extends IWindowManager.Stub {
             try (SurfaceControl.Transaction t = new SurfaceControl.Transaction()) { if (w.sc != null) t.remove(w.sc); wm.dim(t); t.apply(); }
             w.sc = null;
             if (wm.touch == w) wm.touch = null;
+            if (wm.moved != null && wm.moved.w == w) { wm.moves = 0; wm.told = false; }
+            wm.tips.removeIf(f -> f.w == w);
             if (wm.focus == w) wm.focus = null;
             if (wm.holder == w) wm.holder = null;
             wm.restack();

@@ -63,8 +63,10 @@ public final class Sys {
     static native String[] libs(String apks);
     /** Who signed an APK: {{scheme}, certificate, ...}, or null. */
     static native byte[][] certs(String apk);
-    /** Which app this process is for, and its APK */
-    static native void setPackage(String name, String apk);
+    /** Which app this process is for, what it calls its version (or null), and its APK */
+    static native void setPackage(String name, String version, String apk);
+    /** Nobody has caught this, and the app ends with it. The statistics may say what kind of exception it was and where, never its message: core/src/fall.rs */
+    static native void thrown(Throwable e);
     /** May a program (a test, a shell) use the app in front? Null, or a line that says why not: core/src/robot.rs */
     static native String robot();
     /** Media.stirred is to be called a moment after something has changed in the shared storage. */

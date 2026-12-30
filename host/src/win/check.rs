@@ -235,7 +235,7 @@ fn computer(r: &mut Report, data: &str) {
     r.is(std::fs::write(&w, "x").is_ok() && std::fs::remove_file(&w).is_ok(), "the storage folder can be written to");
 }
 
-// ---- what somebody has to answer on the network of the test app ----
+// ---- what somebody has to answer on the network of the test app, as tests/server.py does ----
 const CA: &str = include_str!("../../win/check-ca.pem");
 fn serve() -> std::io::Result<u16> {
     let l = TcpListener::bind("127.0.0.1:0")?;
@@ -258,8 +258,8 @@ fn talk(mut s: TcpStream) -> std::io::Result<()> {
         let path = h.split(' ').nth(1).unwrap_or("");
         // as when somebody pulls the plug: nothing is waited for (SO_LINGER, on, 0 seconds)
         if path == "/cut" { let now = 1i32; unsafe { setsockopt(s.as_raw_socket() as usize, 0xffff, 0x80, &now, 4); } return Ok(()); }
-        let a: Vec<u8> = if h.starts_with("POST") { body } else { match path { "/hello" => b"hello from server".to_vec(), "/ca.pem" => CA.into(), "/missing" | "/end" => vec![], _ => vec![0; 2 << 20] } };
-        s.write_all(format!("HTTP/1.1 {}\r\nContent-Length: {}\r\n\r\n", if path == "/missing" { "404 Not Found" } else { "200 OK" }, a.len()).as_bytes())?;
+        let a: Vec<u8> = if h.starts_with("POST") { body } else { match path { "/hello" => b"hail from server".to_vec(), "/ca.pem" => CA.into(), "/not-there" | "/end" => vec![], _ => vec![0; 2 << 20] } };
+        s.write_all(format!("HTTP/1.1 {}\r\nContent-Length: {}\r\n\r\n", if path == "/not-there" { "404 Not Found" } else { "200 OK" }, a.len()).as_bytes())?;
         s.write_all(&a)?;
         if h.contains(" HTTP/1.0") { return Ok(()); }
     }
@@ -909,6 +909,7 @@ fn faults(dir: &str) {
         let w = CreateWindowExW(0, name.as_ptr(), name.as_ptr(), 0, 0, 0, 9, 9, 0, 0, inst, 0);
         yes(w != 0 && SEEN == 77, format!("also inside of a call from the window system{}", if w == 0 { format!(" (no window, code {})", GetLastError()) } else { String::new() }));
         DestroyWindow(w);
+        grows(dir);
         // the system does not wait for us: it must say no instead of ending the program
         let p = map();
         let f = std::fs::File::create(format!("{dir}\\try.bin"));
@@ -923,6 +924,46 @@ fn faults(dir: &str) {
         let x = 5u64;
         let ours = g != 0 && { let g: unsafe extern "system" fn(usize, *const u64, usize) -> usize = std::mem::transmute(g); trap::catch(|| g(0x10, &x, 8)).is_none() };
         yes(own && ours, format!("a fault in another library: {}, {}", if own { "it catches it itself" } else { "it does not get it" }, if ours { "or its app gets it" } else { "its app does not get it" }));
+    }
+}
+/// LMDB, and ObjectBox with it, maps more than its file has, and looks there for what it has written since with ordinary calls.
+fn grows(dir: &str) {
+    // there a mapping ends with the file, and whoever looks behind that falls
+    if super::wine() { return info("a file that grows while it is mapped: Wine cannot do that".into()); }
+    let mut f = fs::HostFs::new(dir, &format!("{dir}\\files"));
+    // a cache has its own way to write, see keep.rs
+    for (name, what) in [("/data/grows.mdb", "a file"), ("/data/data/id.test/cache/grows.mdb", "a file of a cache")] {
+        const ROOM: usize = 64 << 20;
+        let at = |p: u64, i: usize| unsafe { ((p as usize + i) as *const u8).read_volatile() };
+        let mut go = || -> Result<bool, i32> {
+            let _ = f.mkdir("/data/data/id.test"); let _ = f.mkdir("/data/data/id.test/cache");
+            let h = f.open(name, 2 | O_CREAT | 0o1000, 0o600)?;
+            f.write(h, 0, &[1; 8192])?;
+            let r = f.mmap(0, ROOM, 1, 1, Some(h), 0)?;
+            let w = f.mmap(0, ROOM, 3, 1, Some(h), 0)?;
+            let mut ok = at(r, 0) == 1 && at(w, 8191) == 1 && w.abs_diff(r) >= ROOM as u64;
+            let mut end = 8192;
+            for i in 2..40u8 {
+                let n = 4096 * (i as usize * i as usize % 90 + 1);
+                f.write(h, end as u64, &vec![i; n])?;
+                ok &= at(r, end) == i && at(r, end + n - 1) == i && at(w, end + n - 1) == i;
+                // and both see at once what is written again
+                f.write(h, end as u64, &[i ^ 0x80; 10])?;
+                unsafe { ((w as usize + end + 20) as *mut u8).write_volatile(i ^ 0x40); }
+                ok &= at(r, end) == i ^ 0x80 && at(r, end + 20) == i ^ 0x40;
+                end += n;
+            }
+            // pages go and come back, and what may only be read stays like that
+            mem::reclaim(true, u64::MAX);
+            ok &= at(r, 8192) == 0x82 && at(r, end - 1) == 39 && f.fstat(h)?.size == end as u64;
+            use tinydroid_core::a64::trap;
+            ok &= trap::catch(|| unsafe { ((r as usize + end - 1) as *mut u8).write_volatile(0) }).is_none();
+            f.munmap(r, ROOM); f.munmap(w, ROOM);
+            f.close(h);
+            Ok(ok)
+        };
+        let r = go();
+        yes(r == Ok(true), format!("{what} grows, and who has mapped it sees that{}", match r { Err(e) => format!(" (error {e})"), _ => String::new() }));
     }
 }
 fn packing(dir: &str) {

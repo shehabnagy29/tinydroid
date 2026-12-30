@@ -12,6 +12,7 @@ import android.view.*;
 import android.widget.*;
 import java.util.*;
 import tinydroid.Apps;
+import tinydroid.Browse;
 import tinydroid.Stats;
 import tinydroid.Sys;
 
@@ -24,6 +25,8 @@ public class Home extends Activity {
     final List<Apps.App> apps = new ArrayList<>();
     final Map<String, Bitmap> icons = new HashMap<>();
     int waiting, seen;
+    /** The app that the keys have come to: the choice stays with it when others come or go. */
+    String chosen = "";
     Grid grid;
     TextView clock, date, used;
     Gauge gauge;
@@ -59,6 +62,8 @@ public class Home extends Activity {
         sheet.setPadding(dp(12), dp(lies ? 34 : 18), dp(12), 0);
         LinearLayout row = new LinearLayout(this);
         row.setGravity(Gravity.BOTTOM);
+        // the text beside the number may need two lines: put on one line with the first of them, the number would go out at the top
+        row.setBaselineAligned(false);
         row.setPadding(dp(12), 0, dp(12), 0);
         used = text(24, 0xff0b2a6f, "sans-serif-medium");
         TextView of = text(14, 0xff4a5a78, "sans-serif");
@@ -77,7 +82,7 @@ public class Home extends Activity {
         reload();
     }
 
-    @Override protected void onResume() { super.onResume(); h.post(tick); h.post(meter); h.postDelayed(stats, Stats.ask() ? 200 : 1500); }
+    @Override protected void onResume() { super.onResume(); h.post(tick); h.post(meter); h.postDelayed(stats, Stats.untold() ? 200 : 1500); }
     @Override protected void onPause() { super.onPause(); h.removeCallbacks(tick); h.removeCallbacks(meter); h.removeCallbacks(stats); }
     @Override public void onBackPressed() { }
 
@@ -97,15 +102,28 @@ public class Home extends Activity {
         h.postDelayed(this, 2000);
     } };
 
-    private AlertDialog question;
-    /** Asks once whether statistics may be sent, and sends them if somebody has agreed. Whoever closes the question has said no. It comes early, before a finger is on its way to an app. */
+    private AlertDialog notice;
+    /** Says once that statistics are sent, and where it is written what is in them and how to turn them off. Nothing goes out before somebody has closed it. It comes early, before a finger is on its way to an app. */
     final Runnable stats = () -> {
-        if (!Stats.ask()) { Stats.send(); return; }
-        if (question != null && question.isShowing()) return;
-        question = new AlertDialog.Builder(this).setTitle(tr("Help improve Tinydroid?"))
-            .setMessage(tr("Tinydroid can send a few numbers once a day: a random ID, its version, Windows or Linux, the most RAM it used, frames per second and the number of crashes. It never sends the names of your apps, your accounts or your files. You can change this in Settings."))
-            .setPositiveButton(tr("Send"), (d, i) -> Stats.on(true)).setNegativeButton(tr("Don't send"), (d, i) -> Stats.on(false)).setOnCancelListener(d -> Stats.on(false)).show();
+        if (!Stats.untold()) { Stats.send(); return; }
+        if (notice != null && notice.isShowing()) return;
+        notice = new AlertDialog.Builder(this).setTitle(tr("Tinydroid sends statistics"))
+            .setMessage(tr("Once a day Tinydroid reports how well it ran, which apps crashed, and what kind of computer it runs on. This helps us fix problems.")).setView(more(this, 24))
+            .setPositiveButton(android.R.string.ok, null).setOnDismissListener(d -> Stats.on(true)).show();
+        // Enter is for the button, although the link stands before it
+        Button ok = notice.getButton(AlertDialog.BUTTON_POSITIVE);
+        ok.setFocusedByDefault(true); ok.requestFocus();
     };
+    /** The page about that, for the browser of this computer. Whoever opens it has not answered the notice, which is still there when they come back. `side`: how far from the edges it stands */
+    static TextView more(Activity a, int side) {
+        float k = a.getResources().getDisplayMetrics().density;
+        TextView t = new TextView(a);
+        t.setText(tr("What is sent, and how to turn it off")); t.setTextSize(15); t.setTextColor(Browse.BLUE); t.setPaintFlags(t.getPaintFlags() | Paint.UNDERLINE_TEXT_FLAG);
+        t.setGravity(Gravity.CENTER_VERTICAL); t.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START); t.setMinHeight(Math.round(48 * k)); t.setPadding(Math.round(side * k), 0, Math.round(side * k), 0);
+        t.setBackground(new RippleDrawable(android.content.res.ColorStateList.valueOf(0x1f1f57c3), null, new ColorDrawable(-1)));
+        t.setOnClickListener(v -> Sys.host("url " + Stats.PAGE));
+        return t;
+    }
 
     /** Show what is known, then look into new files one at a time. */
     void reload() {
@@ -134,7 +152,7 @@ public class Home extends Activity {
         asked = Apps.tongues();
         new Thread(() -> { for (String f : l) Apps.add(f); h.post(this::reload); }, "names").start();
     }
-    void open(Apps.App a) { startActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setClassName(a.pkg, a.main)); }
+    void open(Apps.App a) { startActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setClassName(a.pkg, a.main).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)); }
     static boolean own(Apps.App a) { return a.file.equals("/files") || a.file.equals("/settings"); }
     void menu(Apps.App a) {
         if (own(a)) { open(a); return; }
@@ -150,18 +168,30 @@ public class Home extends Activity {
     /** Four columns of apps, drawn by one view. */
     class Grid extends ScrollView {
         final Cells c;
-        Grid(Context x) { super(x); setVerticalScrollBarEnabled(false); c = new Cells(x); addView(c, new FrameLayout.LayoutParams(-1, -2)); }
-        void fill() { c.requestLayout(); c.invalidate(); }
+        // (the focus is for what is in it)
+        Grid(Context x) { super(x); setFocusable(false); setVerticalScrollBarEnabled(false); c = new Cells(x); addView(c, new FrameLayout.LayoutParams(-1, -2)); }
+        void fill() { c.find(); c.requestLayout(); c.invalidate(); }
     }
     class Cells extends View {
         final Paint p = new Paint(3), t = new Paint(1), s = new Paint(1);
         final Rect src = new Rect(); final RectF dst = new RectF();
         final int H = dp(100); int down = -1;
+        /** Where the keys are. Only somebody who uses them sees the frame around it. */
+        int at;
         final Runnable hold = new Runnable() { public void run() { if (down >= 0 && down < apps.size()) { int k = down; down = -1; invalidate(); menu(apps.get(k)); } } };
-        Cells(Context x) { super(x); t.setTextSize(dp(12.5f)); t.setColor(0xff17233d); t.setTextAlign(Paint.Align.CENTER); s.setTextSize(dp(11)); s.setColor(0xff5b6b8a); s.setTextAlign(Paint.Align.CENTER); setContentDescription(tr("Apps")); }
+        Cells(Context x) { super(x); setFocusable(true); setDefaultFocusHighlightEnabled(false); t.setTextSize(dp(12.5f)); t.setColor(0xff17233d); t.setTextAlign(Paint.Align.CENTER); s.setTextSize(dp(11)); s.setColor(0xff5b6b8a); s.setTextAlign(Paint.Align.CENTER); setContentDescription(tr("Apps")); }
         /** The first one is on the right where one reads from there. */
         private boolean back() { return getLayoutDirection() == LAYOUT_DIRECTION_RTL; }
         int count() { return apps.size() + waiting + 1; }
+        String id(Apps.App a) { return a.pkg + "/" + a.main; }
+        void choose(int i) { at = i; chosen = i < apps.size() ? id(apps.get(i)) : "+"; }
+        /** Where is it now? If it is gone, the one that has taken its place is next. */
+        void find() {
+            at = chosen.isEmpty() ? 0 : Math.min(chosen.equals("+") ? count() : at, count() - 1);
+            for (int i = 0; i < apps.size(); i++) if (id(apps.get(i)).equals(chosen)) at = i;
+        }
+        void show() { requestRectangleOnScreen(new Rect(0, at / 4 * H, getWidth(), at / 4 * H + H)); }
+        void go(int i) { choose(i); if (i < apps.size()) open(apps.get(i)); else if (i == count() - 1) Sys.host("pick"); }
         @Override protected void onMeasure(int w, int hh) { setMeasuredDimension(MeasureSpec.getSize(w), (count() + 3) / 4 * H + dp(8)); }
         @Override protected void onDraw(Canvas c) {
             int w = getWidth() / 4, i56 = dp(56);
@@ -169,6 +199,7 @@ public class Home extends Activity {
                 int x = (back() ? 3 - i % 4 : i % 4) * w, y = i / 4 * H, cx = x + w / 2, top = y + dp(8);
                 dst.set(cx - i56 / 2f, top, cx + i56 / 2f, top + i56);
                 if (i == down) { p.setColor(0x14000000); c.drawRoundRect(x + dp(2), y + dp(2), x + w - dp(2), y + H - dp(4), dp(14), dp(14), p); }
+                if (i == at && isFocused()) { p.setColor(Browse.BLUE); p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(dp(3)); c.drawRoundRect(x + dp(2), y + dp(2), x + w - dp(2), y + H - dp(1), dp(14), dp(14), p); p.setStyle(Paint.Style.FILL); }
                 String n, m = "";
                 if (i < apps.size()) {
                     Apps.App a = apps.get(i);
@@ -217,10 +248,39 @@ public class Home extends Activity {
             int i = (int) (e.getY() / H) * 4 + Math.min(3, (int) ((back() ? getWidth() - 1 - e.getX() : e.getX()) * 4 / getWidth()));
             switch (e.getAction()) {
                 case MotionEvent.ACTION_DOWN: down = i < count() ? i : -1; h.postDelayed(hold, ViewConfiguration.getLongPressTimeout()); invalidate(); return true;
-                case MotionEvent.ACTION_UP: h.removeCallbacks(hold); if (down == i && i >= 0) { if (i < apps.size()) open(apps.get(i)); else if (i == count() - 1) Sys.host("pick"); } down = -1; invalidate(); return true;
+                case MotionEvent.ACTION_UP: h.removeCallbacks(hold); if (down == i && i >= 0) go(i); down = -1; invalidate(); return true;
                 case MotionEvent.ACTION_CANCEL: h.removeCallbacks(hold); down = -1; invalidate(); return true;
             }
             return true;
+        }
+        /** The arrows go from one to the next, and Enter is a finger: short to open, long for the menu. */
+        @Override public boolean onKeyDown(int k, KeyEvent e) {
+            int n = count(), to;
+            switch (k) {
+                case KeyEvent.KEYCODE_DPAD_CENTER: case KeyEvent.KEYCODE_ENTER: case KeyEvent.KEYCODE_NUMPAD_ENTER:
+                    if (e.getRepeatCount() == 0) { down = at; h.postDelayed(hold, ViewConfiguration.getLongPressTimeout()); invalidate(); }
+                    return true;
+                case KeyEvent.KEYCODE_MENU: if (at < apps.size()) menu(apps.get(at)); return true;
+                case KeyEvent.KEYCODE_DPAD_UP: to = at - 4; break;
+                // (the last row may be shorter)
+                case KeyEvent.KEYCODE_DPAD_DOWN: to = at / 4 < (n - 1) / 4 ? Math.min(at + 4, n - 1) : n; break;
+                case KeyEvent.KEYCODE_DPAD_LEFT: case KeyEvent.KEYCODE_DPAD_RIGHT: to = k == KeyEvent.KEYCODE_DPAD_RIGHT != back() ? at + 1 : at - 1; if (to / 4 != at / 4) to = n; break;
+                default: return super.onKeyDown(k, e);
+            }
+            if (to < 0 || to >= n) return false;
+            choose(to); show(); invalidate();
+            return true;
+        }
+        @Override public boolean onKeyUp(int k, KeyEvent e) {
+            if (k != KeyEvent.KEYCODE_DPAD_CENTER && k != KeyEvent.KEYCODE_ENTER && k != KeyEvent.KEYCODE_NUMPAD_ENTER) return super.onKeyUp(k, e);
+            int i = down; h.removeCallbacks(hold); down = -1; invalidate();
+            if (i >= 0 && i < count() && !e.isCanceled()) go(i);
+            return true;
+        }
+        @Override protected void onFocusChanged(boolean on, int d, Rect r) {
+            super.onFocusChanged(on, d, r);
+            if (on) post(this::show); else { h.removeCallbacks(hold); down = -1; }
+            invalidate();
         }
     }
     static class Gauge extends View {

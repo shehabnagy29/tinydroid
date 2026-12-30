@@ -25,7 +25,7 @@ macro_rules! ux { ($vm:expr, $e:expr) => { match $e { Ok(v) => v, Err(e) => retu
 fn attrs(vm: &mut Vm, o: Ref, s: Stat) {
     let (sec, ns) = ((s.mtime.div_euclid(1000)) as u64, (s.mtime.rem_euclid(1000) * 1_000_000) as u64);
     let uid = vm.ext.uid() as u64;
-    for (f, v) in [("st_mode", s.mode as u64), ("st_ino", s.ino), ("st_dev", 1), ("st_rdev", 0), ("st_nlink", s.nlink as u64), ("st_uid", uid), ("st_gid", uid), ("st_size", s.size), ("st_atime_sec", sec), ("st_atime_nsec", ns), ("st_mtime_sec", sec), ("st_mtime_nsec", ns), ("st_ctime_sec", sec), ("st_ctime_nsec", ns), ("st_birthtime_sec", sec)] { vm.set_field(o, f, v); }
+    for (f, v) in [("st_mode", s.mode as u64), ("st_ino", s.ino), ("st_dev", 1), ("st_rdev", s.dev()), ("st_nlink", s.nlink as u64), ("st_uid", uid), ("st_gid", uid), ("st_size", s.size), ("st_atime_sec", sec), ("st_atime_nsec", ns), ("st_mtime_sec", sec), ("st_mtime_nsec", ns), ("st_ctime_sec", sec), ("st_ctime_nsec", ns), ("st_birthtime_sec", sec)] { vm.set_field(o, f, v); }
 }
 /// What `poll` reports for a descriptor.
 fn ready(vm: &mut Vm, fd: i32, ev: u32) -> u32 { match vm.ext.files.get(fd) { Err(_) => 0x20, Ok(f) => match f.borrow().kind { FKind::Net(h) => vm.host.net_poll(h) as u32 & (ev | 0x18), _ => (if vm.ext.files.readable(fd) { ev & 1 } else { 0 }) | (if f.borrow().room() { ev & 4 } else { 0 }) } } }

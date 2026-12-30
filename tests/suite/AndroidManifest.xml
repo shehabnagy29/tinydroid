@@ -44,6 +44,7 @@
         <activity android:name=".Restart$Bottom" android:exported="true" />
         <activity android:name=".Restart$Fails" android:exported="true" />
         <activity android:name=".Restart$Pamit" android:exported="true" />
+        <activity android:name=".Touches" android:exported="true" />
         <activity android:name=".Restart$Top" android:theme="@android:style/Theme.Translucent" />
         <activity android:name=".Restart$Answer" android:exported="true"><intent-filter><action android:name="android.intent.action.VIEW" /><category android:name="android.intent.category.DEFAULT" /><category android:name="android.intent.category.BROWSABLE" /><data android:scheme="id.tinydroid.suite" /></intent-filter></activity>
         <activity android:name=".Restart$Phoenix" android:process=":phoenix" />

@@ -545,7 +545,7 @@ int Java_id_tinydroid_suite_Native_fontlist(void **env, void *cls) {
 }
 
 /** What the VM of Dart does in a debug build, and other engines that make code while they run: code is written, runs often, and is changed in place. The place that is wrong, or 0. */
-int memfd_create(const char *, unsigned), ftruncate(int, long);
+int memfd_create(const char *, unsigned), ftruncate(int, long); void *mremap(void *, u64, u64, int, ...);
 static volatile int patched;
 static int (*volatile jitted)(int);
 static unsigned *volatile spot;
@@ -638,4 +638,15 @@ int Java_id_tinydroid_suite_Native_itself(void **env, void *cls, void *large, vo
     int *q = lend(env, large, &copy); OK(q == p && !copy); returns(env, large, q, 0); back(env, large, p, 2); OK(p[0] == 1 && p[99999] == 2);
     copy = 7; q = get(env, small, &copy); OK(q && copy == 1); q[0] = 3; back(env, small, q, 2);
     return n;
+}
+
+/** A file as a database has it: four pages of it are mapped where there is no room behind them, so when they become sixteen they are somewhere else. Then the first one is given back, something else
+    comes into the middle, and the file is emptied, so that nobody can read there. Where it is; and with that once more, all of it goes. */
+long Java_id_tinydroid_suite_Native_grows(void *env, void *cls, void *path, long was) {
+    if (was) return munmap((void *)was, 65536);
+    int fd = open((*(const char *(***)(void *, void *, void *))env)[169](env, path, 0), 0102, 0600); char *room = mmap(0, 65536, 0, 0x22, -1, 0), *a, *b;
+    if (fd < 0 || room == (void *)-1 || ftruncate(fd, 65536) || (a = mmap(room, 16384, 1, 0x11, fd, 0)) != room) return -1;
+    if ((b = mremap(a, 16384, 65536, 1)) == (void *)-1 || b == a) return -2;
+    if (munmap(b, 4096) || mmap(b + 16384, 4096, 3, 0x32, -1, 0) != b + 16384 || ftruncate(fd, 0)) return -3;
+    munmap(room + 16384, 49152); close(fd); return (long)b;
 }

@@ -52,6 +52,14 @@ final class Broadcasts {
             PermissionInfo p = m.getPermissionInfo("android.permission.CAMERA", 0); eq(p.group + " " + (p.protectionLevel & 15), "android.permission-group.CAMERA 1"); eq(p.loadLabel(m).toString().contains("permission"), false); m.getPermissionGroupInfo("android.permission-group.CAMERA", 0);
             try { m.getPermissionGroupInfo("id.not.THERE", 0); throw new AssertionError("a group"); } catch (PackageManager.NameNotFoundException e) { }
         });
+        // files that are shared travel to the other app as text, and that may be empty
+        s.test("something shared without a file", () -> {
+            java.lang.reflect.Method m = Class.forName("tinydroid.Share").getDeclaredMethod("arrived", Intent.class); m.setAccessible(true);
+            for (String none : new String[] { "", "\n\n" }) {
+                Intent i = (Intent) m.invoke(null, new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "words").putExtra("tinydroid.streams", none));
+                eq(i.getStringExtra(Intent.EXTRA_TEXT) + " " + i.hasExtra(Intent.EXTRA_STREAM) + " " + i.hasExtra("tinydroid.streams"), "words false false");
+            }
+        });
         s.test("signed the old way", () -> {
             // an APK that has only the signature of Android before 7: app stores and updaters look who made it
             File f = new File(s.getCacheDir(), "old.apk"); byte[] b; try (InputStream i = s.getResources().openRawResource(R.raw.signed_v1)) { ByteArrayOutputStream o = new ByteArrayOutputStream(); byte[] t = new byte[4096]; for (int n; (n = i.read(t)) > 0;) o.write(t, 0, n); b = o.toByteArray(); }

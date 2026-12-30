@@ -289,7 +289,7 @@ pub fn functions(r: &mut dyn Table) {
                 vm.ext.files.open(&n, 0, 0).ok().and_then(|fd| { let t = crate::fw::tunes::Tune::open(vm, fd, 0, size); let _ = vm.ext.files.close(fd); t })
             } else {
                 let (fd, at, n) = (r32(loc + 4) as i32, r64(loc + 8), r64(loc + 16));
-                let n = if n as i64 >= 0 { n } else { vm.ext.files.fstat(fd).map_or(0, |s| s.size as u64).saturating_sub(at) };
+                let n = if n as i64 >= 0 { n } else { vm.ext.files.length(fd).unwrap_or(0).saturating_sub(at) };
                 crate::fw::tunes::Tune::open(vm, fd, at, n)
             };
             let i = t.as_ref().map_or(Default::default(), |t| t.info());

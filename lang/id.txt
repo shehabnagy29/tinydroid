@@ -35,7 +35,7 @@ Allow
 Izinkan
 
 Don't allow
-Tolak
+Jangan izinkan
 
 Install
 Pasang
@@ -224,17 +224,17 @@ Statistik
 Send statistics
 Kirim statistik
 
-Once a day: a random ID, the version, Windows or Linux, the most RAM used, frames per second and the number of crashes. No names of apps, accounts or files.
-Sekali sehari: ID acak, versi, Windows atau Linux, RAM terbanyak yang dipakai, gambar per detik, dan jumlah aplikasi yang berhenti. Tanpa nama aplikasi, akun, atau file.
+Once a day: how well Tinydroid ran, which apps crashed, and what kind of computer it runs on.
+Sekali sehari: seberapa lancar jalannya Tinydroid, aplikasi apa yang crash, dan jenis komputernya.
 
-Help improve Tinydroid?
-Bantu kembangkan Tinydroid?
+Tinydroid sends statistics
+Tinydroid mengirim statistik
 
-Tinydroid can send a few numbers once a day: a random ID, its version, Windows or Linux, the most RAM it used, frames per second and the number of crashes. It never sends the names of your apps, your accounts or your files. You can change this in Settings.
-Tinydroid bisa mengirim beberapa angka sekali sehari: ID acak, versinya, Windows atau Linux, RAM terbanyak yang dipakai, gambar per detik, dan jumlah aplikasi yang berhenti. Nama aplikasi, akun, dan file-mu tidak pernah dikirim. Kamu bisa mengubahnya di Setelan.
+Once a day Tinydroid reports how well it ran, which apps crashed, and what kind of computer it runs on. This helps us fix problems.
+Sekali sehari Tinydroid melaporkan seberapa lancar jalannya, aplikasi apa yang crash, dan jenis komputernya. Ini membantu kami membetulkan masalah.
 
-Don't send
-Jangan kirim
+What is sent, and how to turn it off
+Apa yang dikirim, dan cara mematikannya
 
 Cache in RAM
 Cache di RAM
@@ -243,7 +243,7 @@ Temporary videos and pictures of apps are not written to the SSD. Applies from t
 Video dan gambar sementara dari aplikasi tidak ditulis ke SSD. Berlaku mulai aplikasi berikutnya yang dibuka.
 
 Since Tinydroid was opened: {0} written to the SSD, {1} kept in RAM.
-Sejak Tinydroid dibuka: {0} ditulis ke SSD, {1} cukup di RAM.
+Sejak Tinydroid dibuka: {0} ditulis ke SSD, {1} tetap di RAM.
 
 # ---- Settings: language and time ----
 
@@ -390,7 +390,7 @@ Details
 Rincian
 
 Location: {0}
-Tempat: {0}
+Lokasi: {0}
 
 Modified: {0}
 Diubah: {0}
@@ -412,7 +412,7 @@ This picture is too large or can't be read
 Gambar ini terlalu besar atau tidak bisa dibaca
 
 (Only the beginning is shown. The whole file has {0}.)
-(Hanya awalnya yang ditampilkan: berkas ini {0})
+(Hanya awalnya yang ditampilkan. Ukuran seluruh berkas {0}.)
 
 Choose a file
 Pilih berkas
@@ -461,7 +461,7 @@ Replace
 Ganti
 
 Keep both
-Simpan terpisah
+Simpan keduanya
 
 Can't write to this folder
 Tidak bisa menulis di folder ini
@@ -650,7 +650,7 @@ Allow {0} to move {1} {1|item|items} to trash?
 Izinkan {0} untuk memindahkan {1} item ke sampah?
 
 Items in the trash are deleted after 30 days.
-Sesudah 30 hari dihapus untuk seterusnya.
+Item di sampah akan dihapus permanen setelah 30 hari.
 
 Allow {0} to move this item out of trash?
 Izinkan {0} untuk mengeluarkan item ini dari sampah?
@@ -668,7 +668,7 @@ Connection request
 Permintaan sambungan
 
 {0} wants to set up a VPN connection that allows it to monitor network traffic. Only accept if you trust the source.
-{0} ingin menyiapkan sambungan VPN yang memungkinkannya memantau traffic jaringan. Terima hanya jika Anda memercayai sumber.
+{0} ingin menyiapkan sambungan VPN yang memungkinkannya memantau lalu lintas jaringan. Terima hanya jika Anda memercayai sumbernya.
 
 Can't record the screen
 Tidak bisa merekam layar
@@ -711,7 +711,7 @@ Belum ada kontak di perangkat ini.
 
 # (a list of sounds to choose from)
 Sounds
-Nada
+Suara
 
 Default sound
 Suara bawaan
@@ -971,7 +971,7 @@ Berkas tidak bisa disalin ke {0}
 
 # (a button that brings the keyboard)
 Keyboard
-Ketik
+Papan ketik
 
 Rotate
 Putar
@@ -980,7 +980,7 @@ Frames per second
 Gambar per detik
 
 Connecting
-Menyambung
+Menghubungkan
 
 Disconnected, trying again
 Terputus, mencoba lagi
@@ -1043,7 +1043,7 @@ Tinydroid can't start.
 Tinydroid tidak bisa mulai.
 
 There is no file {0}.
-Tidak ada file {0}.
+Tidak ada berkas {0}.
 
 The folder "image" is missing. It belongs next to {0}.
 Folder "image" tidak ada di samping {0}.
@@ -1080,3 +1080,63 @@ Aplikasi ini macet saat dibuka.
 
 Go back to the home screen?
 Kembali ke beranda?
+
+Keys for games
+Tombol untuk game
+
+What the keys of the keyboard touch in a game, for each app.
+Apa yang disentuh tombol keyboard di dalam game, untuk tiap aplikasi.
+
+In a game that is made for fingers, a key can touch a place, swipe, move a stick or be another key. Ctrl+Shift+F9 in the game shows what the keys do there, and lets you change it.
+Di game yang dibuat untuk jari, sebuah tombol bisa menyentuh satu tempat, mengusap, menggerakkan stik, atau menjadi tombol lain. Ctrl+Shift+F9 di dalam game menampilkan fungsi tombol di sana dan bisa mengubahnya.
+
+Set up keys for another app
+Atur tombol untuk aplikasi lain
+
+{0} {0|key|keys}
+{0} tombol
+
+Edit
+Ubah
+
+Copy to another app
+Salin ke aplikasi lain
+
+Delete the keys of {0}?
+Hapus tombol untuk {0}?
+
+{0} has keys already. Replace them?
+{0} sudah punya tombol. Ganti?
+
+Open a game first, then press Ctrl+Shift+F9.
+Buka game dulu, lalu tekan Ctrl+Shift+F9.
+
+Press the key that is to do something here.
+Tekan tombol yang akan dipakai di sini.
+
+Press a key, or click a circle to delete it.
+Tekan tombol, atau klik lingkaran untuk menghapusnya.
+
+{0}: click the place that it touches, or drag for a swipe.
+{0}: klik tempat yang disentuhnya, atau seret untuk usapan.
+
+Stick
+Stik
+
+{0}: click the center of the stick, or drag from there to its edge. For other keys, press the ones for up, left, down and right.
+{0}: klik tengah stik, atau seret dari sana ke tepinya. Untuk tombol lain, tekan tombol untuk atas, kiri, bawah, lalu kanan.
+
+Another key
+Tombol lain
+
+Press the key that is to be another one.
+Tekan tombol yang akan menjadi tombol lain.
+
+{0}: press the key that the app gets instead.
+{0}: tekan tombol yang diterima aplikasi sebagai gantinya.
+
+{0} is used already. Replace it?
+{0} sudah dipakai. Ganti?
+
+Space
+Spasi

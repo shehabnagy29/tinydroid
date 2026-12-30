@@ -45,9 +45,10 @@ public final class Boot {
             try {
                 Throwable c = e;
                 for (int i = 0; i < 100 && c.getCause() != null && c.getCause() != c; i++) c = c.getCause();
+                Sys.thrown(c);
                 Probe.crashed(c.toString());
                 Sys.host("crash " + c + (c.getStackTrace().length > 0 ? " at " + c.getStackTrace()[0] : ""));
-            } catch (Throwable x) { Sys.host("crash " + e.getClass().getName()); } finally { Runtime.getRuntime().halt(10); }
+            } catch (Throwable x) { Sys.thrown(e); Sys.host("crash " + e.getClass().getName()); } finally { Runtime.getRuntime().halt(10); }
         });
         // (the name of a file may have spaces)
         int sp = arg.indexOf(" intent:");
@@ -57,10 +58,13 @@ public final class Boot {
         if (Bundles.named(file)) { Bundles.wanted = file; file = "/system/app/home.apk"; intent = ""; }
         String why = Apps.arrive(file);
         if (why != null) { Sys.host("toast 6000 " + why); file = "/system/app/home.apk"; intent = ""; }
+        Apps.lent();
         Prefs.start();
         String gone = open();
         if (gone != null) { Sys.host("toast 9000 " + gone); intent = ""; }
         Prefs.begin();
+        // as RuntimeInit does: the libraries behave for an app as in the version of Android that it was made for
+        dalvik.system.VMRuntime.getRuntime().setTargetSdkVersion(Pm.get().app.applicationInfo.targetSdkVersion);
         Am.get();
         Wm.get().bars();
         attach(0);
@@ -162,6 +166,8 @@ public final class Boot {
     }
     /** The device is held another way: the next one who asks gets a new one. */
     static void turned() { cfg = null; }
+    /** Was it started as a television (--tv)? Then apps see one: a remote control instead of fingers, and their own pages for it. */
+    static boolean tv() { return "1".equals(android.os.SystemProperties.get("tinydroid.tv")); }
     static Configuration config() {
         if (cfg != null) return cfg;
         int[] d = Sys.display();
@@ -176,13 +182,13 @@ public final class Boot {
         c.screenLayout = Configuration.reduceScreenLayout(Configuration.resetScreenLayout(0), Math.max(d[0], d[1]) * 160 / d[2], Math.min(d[0], d[1]) * 160 / d[2]);
         c.screenLayout = c.screenLayout & ~(Configuration.SCREENLAYOUT_LAYOUTDIR_MASK | Configuration.SCREENLAYOUT_ROUND_MASK) | Configuration.SCREENLAYOUT_LAYOUTDIR_LTR | Configuration.SCREENLAYOUT_ROUND_NO;
         c.colorMode = Configuration.COLOR_MODE_HDR_NO | Configuration.COLOR_MODE_WIDE_COLOR_GAMUT_NO;
-        c.touchscreen = Configuration.TOUCHSCREEN_FINGER;
+        c.touchscreen = tv() ? Configuration.TOUCHSCREEN_NOTOUCH : Configuration.TOUCHSCREEN_FINGER;
         c.keyboard = Configuration.KEYBOARD_NOKEYS;
         c.keyboardHidden = Configuration.KEYBOARDHIDDEN_NO;
         c.hardKeyboardHidden = Configuration.HARDKEYBOARDHIDDEN_YES;
-        boolean tv = "1".equals(android.os.SystemProperties.get("tinydroid.tv"));
-        c.navigation = tv ? Configuration.NAVIGATION_DPAD : Configuration.NAVIGATION_NONAV;
-        c.uiMode = (tv ? Configuration.UI_MODE_TYPE_TELEVISION : Configuration.UI_MODE_TYPE_NORMAL) | Configuration.UI_MODE_NIGHT_NO;
+        c.navigation = tv() ? Configuration.NAVIGATION_DPAD : Configuration.NAVIGATION_NONAV;
+        if (tv()) c.navigationHidden = Configuration.NAVIGATIONHIDDEN_NO;
+        c.uiMode = (tv() ? Configuration.UI_MODE_TYPE_TELEVISION : Configuration.UI_MODE_TYPE_NORMAL) | Configuration.UI_MODE_NIGHT_NO;
         c.setLocales(locales);
         c.windowConfiguration.setBounds(new Rect(0, 0, d[0], d[1]));
         c.windowConfiguration.setAppBounds(new Rect(0, 0, d[0], d[1]));

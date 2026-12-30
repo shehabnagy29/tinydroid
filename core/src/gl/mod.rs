@@ -54,19 +54,22 @@ pub const MAX: usize = 4096;
 
 #[derive(Default)]
 pub struct Buffer { pub d: Rc<Vec<u8>>, pub usage: u32, /* from, how many, how */ pub map: Option<(usize, usize, u32)> }
-pub struct Texture { pub dim: Dim, /* levels, faces of each */ pub lv: Vec<Option<Rc<Level>>>, pub smp: Samp, pub base: usize, pub max: usize, pub swz: [u8; 4], /* number of levels if it cannot be changed any more */ pub fixed: usize, pub snap: Option<Rc<Snap>>, pub yuv: Option<(Planes, i32, i32, Rc<dyn std::any::Any>)>, pub bias: f32, pub auto: bool, pub used: bool }
+/// The first level of all textures that were made of one image of EGL: what one of them gets the others have, too, whichever contexts they belong to
+pub struct Common(UnsafeCell<Rc<Level>>);
+pub struct Texture { pub dim: Dim, /* levels, faces of each */ pub lv: Vec<Option<Rc<Level>>>, /* this one counts in place of the first */ pub img: Option<Rc<Common>>, pub smp: Samp, pub base: usize, pub max: usize, pub swz: [u8; 4], /* number of levels if it cannot be changed any more */ pub fixed: usize, pub snap: Option<Rc<Snap>>, pub yuv: Option<(Planes, i32, i32, Rc<dyn std::any::Any>)>, pub bias: f32, pub auto: bool, pub used: bool }
 impl Texture {
-    pub fn new(dim: Dim) -> Texture { let ext = dim == Dim::Ext; Texture { dim, lv: vec![], smp: Samp { mip: if ext { 0 } else { 1 }, wrap: if ext { [Wrap::Clamp; 3] } else { [Wrap::Repeat; 3] }, min: ext, ..Default::default() }, base: 0, max: 1000, swz: [0, 1, 2, 3], fixed: 0, snap: None, yuv: None, bias: 0., auto: false, used: false } }
+    pub fn new(dim: Dim) -> Texture { let ext = dim == Dim::Ext; Texture { dim, lv: vec![], img: None, smp: Samp { mip: if ext { 0 } else { 1 }, wrap: if ext { [Wrap::Clamp; 3] } else { [Wrap::Repeat; 3] }, min: ext, ..Default::default() }, base: 0, max: 1000, swz: [0, 1, 2, 3], fixed: 0, snap: None, yuv: None, bias: 0., auto: false, used: false } }
     pub fn faces(&self) -> usize { if self.dim == Dim::Cube { 6 } else { 1 } }
-    pub fn level(&self, l: usize, face: usize) -> Option<&Rc<Level>> { self.lv.get(l * self.faces() + face).and_then(|l| l.as_ref()) }
-    pub fn set(&mut self, l: usize, face: usize, v: Option<Level>) { let i = l * self.faces() + face; if self.lv.len() <= i { self.lv.resize_with(i + 1, || None); } self.lv[i] = v.map(Rc::new); self.snap = None; self.used = true; }
+    pub fn level(&self, l: usize, face: usize) -> Option<&Rc<Level>> { let i = l * self.faces() + face; match &self.img { Some(c) if i == 0 => Some(unsafe { &*c.0.get() }), _ => self.lv.get(i)?.as_ref() } }
+    /// A new level. A texture that had the old one in common with others goes its own way from here on.
+    pub fn set(&mut self, l: usize, face: usize, v: Option<Level>) { let i = l * self.faces() + face; if i == 0 { self.img = None; } if self.lv.len() <= i { self.lv.resize_with(i + 1, || None); } self.lv[i] = v.map(Rc::new); self.snap = None; self.used = true; }
     /// A level that may be written: its own if a draw call that is still waiting looks at it, too. `keep`: with what is in it
     pub fn edit(&mut self, l: usize, face: usize, keep: bool) -> Option<&mut Level> { let l = self.part(l, face, keep)?; l.used = !0; Some(l) }
     /// The same for somebody who says himself where he writes (`Level::uses`)
     pub fn part(&mut self, l: usize, face: usize, keep: bool) -> Option<&mut Level> {
         self.snap = None;
         let i = l * self.faces() + face;
-        let r = self.lv.get_mut(i)?.as_mut()?;
+        let r = match &self.img { Some(c) if i == 0 => unsafe { &mut *c.0.get() }, _ => self.lv.get_mut(i)?.as_mut()? };
         if Rc::strong_count(r) > 1 { #[cfg(feature = "trace")] { use std::sync::atomic::Ordering::Relaxed; let k = !keep as usize; COPIED[k].fetch_add(1, Relaxed); COPIED[k + 2].fetch_add(r.px.len(), Relaxed); } *r = Rc::new(if keep { r.copy() } else { Level::new(r.f, r.w, r.h, r.d).blank() }); }
         Rc::get_mut(r)
     }
@@ -109,9 +112,17 @@ impl Texture {
         #[cfg(target_arch = "x86_64")]
         { s.fast = fast::fits(&s); }
         let s = Rc::new(s);
-        if other.is_none() { self.snap = Some(s.clone()); }
+        // (what others change, too, has to be looked at each time)
+        if other.is_none() && self.img.is_none() { self.snap = Some(s.clone()); }
         s
     }
+    /// What an image of EGL is made of
+    pub fn common(&mut self) -> Option<Rc<Common>> {
+        if self.img.is_none() { let l = self.lv.get_mut(0)?.take()?; self.img = Some(Rc::new(Common(UnsafeCell::new(l)))); self.snap = None; }
+        self.img.clone()
+    }
+    /// The texture becomes one of those that are made of this image.
+    pub fn join(&mut self, c: Rc<Common>) { self.lv.clear(); self.yuv = None; self.snap = None; self.img = Some(c); self.used = true; }
 }
 /// How often a level had to be written that somebody still looks at: with its contents and without, and how many bytes that were
 #[cfg(feature = "trace")]
@@ -294,6 +305,8 @@ impl Context {
     /// Everything that was recorded for textures is in them afterwards.
     pub fn settle(&mut self) { self.flush(); }
     /// Is this texture being drawn into at the moment?
-    pub fn being(&self, n: u32) -> bool { self.pass.is_some() && self.fd != 0 && self.fbos.get(&self.fd).map_or(false, |f| f.col.iter().chain([&f.z, &f.st]).any(|a| matches!(a, Att::Tex(m, ..) if *m == n))) }
+    pub fn being(&self, n: u32) -> bool { self.pass.is_some() && self.fd != 0 && self.fbos.get(&self.fd).map_or(false, |f| f.col.iter().chain([&f.z, &f.st]).any(|a| matches!(a, Att::Tex(m, ..) if *m == n || self.twins(*m, n)))) }
+    /// Two textures that are made of one image of EGL
+    fn twins(&self, a: u32, b: u32) -> bool { let i = |n| self.s().tex.get(&n).and_then(|t| t.img.as_ref()); i(b).is_some_and(|x| i(a).is_some_and(|y| Rc::ptr_eq(x, y))) }
 }
 impl Drop for Context { fn drop(&mut self) { self.pass = None; } }

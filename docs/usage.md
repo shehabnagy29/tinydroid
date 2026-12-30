@@ -32,7 +32,7 @@ Windows Defender, and sometimes other scanners, may report the ZIP as `Trojan:Sc
 
 A heuristic like this can be wrong, so it is worth checking rather than trusting either way. The source is public: you can read it, or [build the program yourself](building.md) from sources you control. You can also upload the download to a service such as [VirusTotal](https://www.virustotal.com) and see what the range of engines reports. Up to 0.11.1 the ZIP also had our own test app in it, which asks for nearly every permission; some scanners took it for malware. It is a download of its own now, for the self-check. Code-signing the Windows build would stop this, but it costs money and is not planned for now.
 
-Drag an `.apk`, `.xapk`, `.apks`, `.apkm` or a `.zip` with APKs into the window to install it. Other files go to the Download folder of the device. A button below the screen allows or blocks the network for apps.
+Drag an `.apk`, `.xapk`, `.apks`, `.apkm`, `.apk+` or a `.zip` with APKs into the window to install it. Other files go to the Download folder of the device. A button below the screen allows or blocks the network for apps.
 
 Everything lies in the folder of the program. `image` is Android, `storage` has the apps, their data and the log `tinydroid.log`. If that folder cannot be written to, the data goes to `%LOCALAPPDATA%\Tinydroid`. To update, put the new program into the old folder and start it. To uninstall, delete the folder.
 
@@ -40,7 +40,11 @@ Everything lies in the folder of the program. `image` is Android, `storage` has 
 
 You need x86-64 and glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36). A program that you have built yourself also needs a glibc that is not older than on the computer where it was built.
 
-There is no window on Linux. The screen is a page that only this computer can open:
+Versions after 0.11.5 have a window: run `./tinydroid`, and it opens with the home screen. Drop an APK on it to install and open it. The buttons below the picture are Back, Home, Open a file, Rotate and Full screen. Apps may use the network, unless you say `--offline`.
+
+The window speaks X11 by itself and needs no toolkit. On a desktop with Wayland it runs through Xwayland, which nearly all of them have. Sound goes through ALSA, which PipeWire and PulseAudio answer as well. The button for files and the question before an app opens your browser need `zenity` or `kdialog`. Input methods for Chinese, Japanese and Korean do not work in it yet; they do in the page.
+
+On a computer without a display, with 0.11.5 and older versions, or if you prefer it, the screen is a page that only this computer can open:
 
     ./tinydroid --serve 8080                          # the screen is at http://localhost:8080
     ./tinydroid --serve 8080 --net                    # apps may use the network
@@ -50,7 +54,7 @@ There is no window on Linux. The screen is a page that only this computer can op
 
 Files that you drop on the page go to the Download folder of the device, APKs are installed. What you copy into `storage/data/app` is installed as well. `storage` is made next to the program, or at the top of the source tree if the program was started from `target`.
 
-Apps have no network unless you say `--net`.
+With `--serve`, apps have no network unless you say `--net`.
 
 ## Browser
 
@@ -86,7 +90,9 @@ Android Studio, Gradle, Flutter and React Native find the device as soon as `adb
 | Ports | `forward` and `reverse`. As in the official emulator, an app reaches the computer as `10.0.2.2`, and a name server that runs on the computer itself as `10.0.2.3` |
 | Looking | `logcat`, `dumpsys`, `screencap`, `settings`, `wm`, `top`, and about a hundred Unix commands |
 
-`screencap` leaves windows black that forbid pictures, as on a phone.
+`screencap` leaves windows black that forbid pictures (`FLAG_SECURE`), as on a phone, and says so in `logcat`. In the window of Tinydroid and on the page of `--serve` they are there.
+
+Every app gets a new process of Tinydroid. `adb` stays connected over that, and `adb logcat` goes on with the lines of the next app, so it can be started before the app, as `flutter run` does it. So do the ports of `forward` and `reverse`. What else is open ends when the app changes: a shell somebody types into, `logcat | grep` inside the device (filter on the computer instead: `adb logcat | grep`), and connections through a forwarded port.
 
 There is no debugger (JDWP) yet: "Run" in Android Studio works, "Debug" does not.
 
@@ -100,8 +106,8 @@ The port is open to this computer only, and it does not ask for a key. The shell
 |---|---|
 | `--serve PORT` | show the screen as a page at `http://localhost:PORT` |
 | `--app FILE` | install an APK for this run; can be given more than once. An archive (`.xapk` and so on) is installed for good |
-| `--net`, `--offline` | allow the network (Linux, off unless given), block it (Windows, on unless given) |
-| `--no-stats` | send no [statistics](privacy.md) in this run, and do not ask about them |
+| `--net`, `--offline` | allow the network (with `--serve` or a script, off unless given), block it (in a window, on unless given) |
+| `--no-stats` | send no [statistics](privacy.md) in this run; `--no-telemetry` is the same |
 | `--share FOLDER` | a folder of the computer that apps see as `/sdcard/Computer` |
 | `--adb [PORT]`, `--no-adb` | let `adb` connect, on port 5555 or another one; do not |
 | `--console` | a shell of the device in this terminal |
@@ -109,6 +115,7 @@ The port is open to this computer only, and it does not ask for a key. The shell
 | `--game`, `--no-game` | game mode for everything, or for nothing |
 | `--gl gpu`, `cpu`, `auto` | who draws OpenGL |
 | `--landscape` | hold the device lying, for apps that do not mind |
+| `--tv` | a television instead of a phone: 1920x1080 unless `--size` says something else, a remote control (the arrow keys, Enter and Esc) instead of fingers, and the page that an app has for televisions |
 | `--size WxH`, `--dpi N` | another screen, for example `--size 1080x1920 --dpi 480` |
 | `--locale id-ID` | another language and country than that of the computer |
 | `--565` | 16-bit colours, which takes less memory |
@@ -127,7 +134,7 @@ The port is open to this computer only, and it does not ask for a key. The shell
 
 ## Language
 
-Tinydroid speaks the language of the computer if it knows it, and otherwise English. So far it knows English and Indonesian; [another language is one text file](../CONTRIBUTING.md#translating). "Language and region" in Settings changes it at once, for Tinydroid and for the apps. The words of Android itself, such as Copy and Paste, are there in 80 languages. The log, the console and `--help` are always in English.
+Tinydroid speaks the language of the computer if it knows it, and otherwise English. So far it knows English, Indonesian and Simplified Chinese; [another language is one text file](../CONTRIBUTING.md#translating). "Language and region" in Settings changes it at once, for Tinydroid and for the apps. The words of Android itself, such as Copy and Paste, are there in 80 languages. The log, the console and `--help` are always in English.
 
 ## Frame rate
 
@@ -151,10 +158,14 @@ The device turns when an app asks for it. Rotation and full screen are remembere
 | Ctrl+R | turn the device |
 | F10 | show the frame rate |
 | Ctrl+V | paste text |
+| Ctrl+Shift+F9 | what the keys do in this game (see below) |
 | Esc, right mouse button | Back |
+| Arrows, Enter | on the home screen: go to an app and open it; hold Enter for its menu |
 | Wheel | scroll |
 
 The keyboard types into the text field that has the focus. If there is none, apps get the keys themselves, which games use (arrows, WASD, Space, Enter).
+
+**Keys for games that are made for fingers.** Open the game and press Ctrl+Shift+F9. A layer opens above it. Press a key, then click the place that it is to touch, or drag for a swipe. "Stick" makes a stick out of W, A, S and D or four other keys, and "Another key" makes one key into another, for example J into Enter. A click on a circle deletes it. "Done" or Ctrl+Shift+F9 closes the layer, and from then on the keys work whenever this app is open. A finger stays down as long as its key does, and several keys are several fingers. While a text field has the focus every key is what it is, and Esc is always the back button. Settings → "Keys for games" lists the apps that have such keys. There you can switch them off, copy them to another app and delete them. A place is a part of the width and height of the screen, so copied keys fit an app that has its buttons at the same places and is held the same way. In a browser the keys for this are letters, digits, the arrows, Space, Enter, Tab, Backspace, Delete, Home, End, Shift and the left Ctrl. Ctrl together with another key belongs to the browser there: Ctrl+W closes the tab. One press is one touch: there is no turbo, no repeating and no recording, because that would be an auto clicker, and Tinydroid does not help bots.
 
 ## Game mode and graphics
 
@@ -235,11 +246,12 @@ The emulator ran on Linux with KVM and without a window, as a Pixel with 1.5 GB.
 
 An app that is being used takes more than one that waits: compare 25 MB from the first table with 6 MB from the second. Native code, photos and videos are what makes the difference.
 
-To measure yourself, build Tinydroid and run `python3 tests/memory.py`, or `tools/limit.sh`, which sets a hard limit that also counts the pages of files.
+To measure yourself, build Tinydroid and run `python3 tests/perf/memory.py`, or `tools/limit.sh`, which sets a hard limit that also counts the pages of files.
 
 ## Limitations
 
-- One app at a time. Nothing goes on in the background: jobs and alarms run while their app is open. So does what it notifies about: a dot beside the clock says that there is something, and pulling at the status bar shows it.
+- One app at a time. Nothing goes on in the background: jobs and alarms run while their app is open. So does what it notifies about: a dot beside the clock says that there is something, and pulling at the status bar shows it. A tool that drives an app from an app of its own does not work here for the same reason.
+- Games with an anti-cheat that checks what they run on are not supported.
 - An app has one process. A service that its manifest puts into a second one is not started; if the app binds to it, it runs in the same process. Only an app that wants several services of a kind at once, as Firefox does for its pages, gets something like a process for each.
 - Keyboards and wallpapers that apps bring along are not used.
 - Programs in a terminal app: Ctrl-Z does nothing, and what is left running in the background ends with the app.

@@ -226,8 +226,8 @@ fn number(i: &Info) -> Option<Id> { Some((i.ihi, i.ilo)).filter(|i| *i != (0, 0)
 /// An open file: its name for the guest, whether Windows is asked to keep it in memory, and the number of one that lies where such files are
 struct F { h: H, name: String, ram: bool, id: Option<Id> }
 /// A file of a cache that is only in memory (keep.rs), and a handle of our own on it. `used`: which use of such files was the last of this one; `gone`: it has no name any
-/// more, but somebody has it open.
-struct Held { h: H, path: Vec<u16>, used: u64, at: std::time::Instant, kept: Kept, gone: bool }
+/// more, but somebody has it open; `seen`: an app has mapped it and looks for what is written to it there.
+struct Held { h: H, path: Vec<u16>, used: u64, at: std::time::Instant, kept: Kept, gone: bool, seen: bool }
 /// Marked as temporary
 const TEMP: u32 = 0x100;
 pub struct HostFs { sys: Vec<u16>, data: Vec<u16>, extra: HashMap<String, Vec<u16>>, lent: bool, pc: Option<Vec<u16>>, links: HashMap<String, String>, fds: Vec<Option<F>>, trash: u32,
@@ -261,7 +261,7 @@ impl HostFs {
         // so many small files that the handles cost more than they are worth: Windows writes the oldest, and they stay
         if self.held.len() >= 4096 { let mut v: Vec<(u64, Id)> = self.held.iter().map(|(k, x)| (x.used, *k)).collect(); v.sort(); for (_, k) in &v[..1024] { disk::wrote("(files of caches)", self.held[k].kept.len() as usize, false); self.drop_held(Some(*k)); } }
         let (me, mut d) = (unsafe { GetCurrentProcess() }, 0);
-        if unsafe { DuplicateHandle(me, h, me, &mut d, 0, 0, 2) } != 0 { self.held.insert(k, Held { h: d, path: p.to_vec(), used: self.uses, at: std::time::Instant::now(), kept: Kept::new(d), gone: false }); }
+        if unsafe { DuplicateHandle(me, h, me, &mut d, 0, 0, 2) } != 0 { self.held.insert(k, Held { h: d, path: p.to_vec(), used: self.uses, at: std::time::Instant::now(), kept: Kept::new(d), gone: false, seen: false }); }
     }
     /// Which of the files that are held is this?
     fn held(&self, p: &[u16]) -> Option<Id> { if self.held.is_empty() { return None; } let h = raw(p, 0x80, 3, 0x0200_0000).ok()?; let i = id(h); unsafe { CloseHandle(h); } i.filter(|k| self.held.contains_key(k)) }
@@ -271,6 +271,7 @@ impl HostFs {
     /// Somebody is about to look at this file in a way of his own: what waits goes into it.
     fn put(&mut self, k: Id) { if let Some(i) = self.late.iter().position(|x| *x == k) { self.late.swap_remove(i); if let Some(x) = self.held.get_mut(&k) { let _ = x.kept.flush(x.h); } } }
     fn put_all(&mut self) { while let Some(k) = self.late.last().copied() { self.put(k); } }
+    fn seen(&mut self, h: u32) { if let Some(x) = self.fds.get(h as usize).and_then(|f| f.as_ref()).and_then(|f| f.id).and_then(|k| self.held.get_mut(&k)) { x.seen = true; } }
     fn due(&mut self, h: u32) { if !self.late.is_empty() { if let Some(k) = self.fds.get(h as usize).and_then(|f| f.as_ref()).and_then(|f| f.id) { self.put(k); } } }
     /// The file may be longer than the system knows.
     /// What the guest calls it, without detours
@@ -484,7 +485,7 @@ impl Fs for HostFs {
         let f = self.fds.get(h as usize).and_then(|x| x.as_ref()).ok_or(EBADF)?;
         let n = match f.id.filter(|_| f.ram).and_then(|k| Some((k, self.held.get_mut(&k)?))) {
             Some((k, x)) => {
-                x.kept.write(x.h, off, b, disk::shared(&f.name))?;
+                x.kept.write(x.h, off, b, x.seen || disk::shared(&f.name))?;
                 if x.kept.waits() && !self.late.contains(&k) { if self.late.is_empty() { self.since = self.now; } self.late.push(k); }
                 b.len()
             }
@@ -560,12 +561,13 @@ impl Fs for HostFs {
     fn readlink(&mut self, p: &str) -> Result<String, i32> { self.links.get(&norm(p)).cloned().ok_or(EINVAL) }
     fn map(&mut self, h: u32, off: u64, len: usize, write: bool, shared: bool) -> Result<*mut u8, i32> {
         self.due(h);
+        if shared { self.seen(h); }
         let f = self.fd(h)?;
         let pg = off & 4095;
         super::mem::mmap(0, len + pg as usize, if write { 3 } else { 1 }, if shared { 1 } else { 2 }, Some((f, size(f))), off - pg).map(|a| (a + pg) as *mut u8)
     }
     fn unmap(&mut self, p: *mut u8, len: usize) { let a = p as usize & !4095; super::mem::munmap(a as u64, len + (p as usize - a)); }
-    fn mmap(&mut self, a: u64, n: usize, prot: i32, flags: i32, h: Option<u32>, off: u64) -> Result<u64, i32> { let f = match h { Some(h) => { self.due(h); let f = self.fd(h)?; Some((f, size(f))) } None => None }; super::mem::mmap(a, n, prot, flags, f, off) }
+    fn mmap(&mut self, a: u64, n: usize, prot: i32, flags: i32, h: Option<u32>, off: u64) -> Result<u64, i32> { let f = match h { Some(h) => { self.due(h); if flags & 1 != 0 { self.seen(h); } let f = self.fd(h)?; Some((f, size(f))) } None => None }; super::mem::mmap(a, n, prot, flags, f, off) }
     fn munmap(&mut self, a: u64, n: usize) { super::mem::munmap(a, n) }
     fn mprotect(&mut self, a: u64, n: usize, p: i32) { super::mem::mprotect(a, n, p) }
     fn mremap(&mut self, a: u64, o: usize, n: usize, f: i32) -> Result<u64, i32> { super::mem::mremap(a, o, n, f) }

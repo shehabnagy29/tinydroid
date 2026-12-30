@@ -7,7 +7,15 @@ pub mod gl;
 pub mod link;
 pub mod one;
 pub mod page;
+#[cfg(target_os = "linux")]
+pub mod screen;
 pub mod sock;
+#[cfg(target_os = "linux")]
+mod sound;
+#[cfg(target_os = "linux")]
+mod window;
+#[cfg(target_os = "linux")]
+mod x11;
 use std::os::fd::AsRawFd;
 
 /// The program's own code and that of the C library: what starting up has mapped goes, what is used comes back.
@@ -52,6 +60,15 @@ pub fn parts() -> String { String::new() }
 pub fn resident() -> (u64, u64) { let s = std::fs::read_to_string("/proc/self/statm").unwrap_or_default(); let mut w = s.split(' ').skip(1).map(|v| v.parse::<u64>().unwrap_or(0) * 4); let (r, f) = (w.next().unwrap_or(0), w.next().unwrap_or(0)); (r, f.saturating_sub((tinydroid_core::a64::jit::held() + tinydroid_core::dj::held()) as u64 >> 10)) }
 /// What the process has for itself, and pages of files; in KiB
 pub fn shown() -> (u64, u64) { let (r, f) = resident(); (r.saturating_sub(f), f) }
+/// What this computer is, for the statistics: its system, bytes of memory, how many threads its processors have, and whether they are ARM. A program for x86-64 that is translated there sees
+/// another processor, but the kernel says what it was made for (Linux 6.1; before that nobody does)
+pub fn kind() -> (String, u64, usize, bool) {
+    let r = ["/etc/os-release", "/usr/lib/os-release"].iter().find_map(|f| std::fs::read_to_string(f).ok()).unwrap_or_default();
+    let of = |k: &str| r.lines().find_map(|l| l.strip_prefix(k)).unwrap_or("").trim_matches(['"', '\'']);
+    let has = |k| unsafe { libc::sysconf(k) }.max(0) as u64;
+    let arm = cfg!(target_arch = "aarch64") || std::fs::read_to_string("/proc/sys/kernel/arch").is_ok_and(|a| a.trim() == "aarch64");
+    (format!("{} {}", if of("ID=").is_empty() { "linux" } else { of("ID=") }, of("VERSION_ID=")), has(libc::_SC_PHYS_PAGES) * has(libc::_SC_PAGESIZE), has(libc::_SC_NPROCESSORS_ONLN) as usize, arm)
+}
 /// The most that was resident at any time, in KiB
 pub fn most() -> u64 { std::fs::read_to_string("/proc/self/status").ok().and_then(|s| s.lines().find_map(|l| l.strip_prefix("VmHWM:")?.trim().split(' ').next()?.parse().ok())).unwrap_or(0) }
 /// Resident, proportional, private and written, of files; in KiB

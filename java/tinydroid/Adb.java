@@ -427,7 +427,7 @@ final class Adb {
                 }
                 return 0;
             }
-            case "features": { for (String s : Pm.FEATURES) o.append("feature:").append(s).append('\n'); if (Pm.tv()) for (String s : Pm.TV) o.append("feature:").append(s).append('\n'); return 0; }
+            case "features": { for (String s : Pm.FEATURES) o.append("feature:").append(s).append('\n'); if (Boot.tv()) for (String s : Pm.TV) o.append("feature:").append(s).append('\n'); return 0; }
             case "users": o.append("Users:\n\tUserInfo{0:Owner:c13} running\n"); return 0;
             case "libraries": o.append("library:android.test.base\nlibrary:android.test.mock\nlibrary:android.test.runner\nlibrary:org.apache.http.legacy\n"); return 0;
             case "instrumentation": for (Apps.App a : known()) try { for (PackageParser.Instrumentation x : new PackageParser().parsePackage(new File(a.file), 0).instrumentation) if (filter.isEmpty() || filter.equals(x.info.targetPackage)) o.append("instrumentation:").append(a.pkg).append('/').append(x.info.name).append(" (target=").append(x.info.targetPackage).append(")\n"); } catch (Exception e) { } return 0;

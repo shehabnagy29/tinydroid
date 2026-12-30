@@ -16,6 +16,8 @@ import static id.tinydroid.suite.Suite.eq;
 /** ImageReader, HardwareBuffer and shared memory: pictures that an app takes out of a surface by itself. */
 final class Surfaces {
     static native int box(Bitmap b);
+    static native int kinds();
+    static native int images();
     static native int points(android.graphics.Path p);
     static native int letters(boolean asian);
     static native int nativeImage(HardwareBuffer h, SharedMemory m, byte[] png, Object[] back);
@@ -71,14 +73,19 @@ final class Surfaces {
         s.test("shared memory", () -> {
             SharedMemory m = SharedMemory.create("attempt", 5000); eq(m.getSize(), 5000); ByteBuffer a = m.mapReadWrite(), b = m.mapReadWrite(); eq(a.capacity(), 5000); a.put(0, (byte) 7); a.putInt(4000, 0x12345678); eq(b.get(0), (byte) 7); eq(b.getInt(4000), 0x12345678);
             Bundle k = new Bundle(); k.putParcelable("m", m); Parcel p = Parcel.obtain(); p.writeBundle(k); p.setDataPosition(0); SharedMemory o = p.readBundle(getClass0()).getParcelable("m"); p.recycle(); eq(o.getSize(), 5000); eq(o.mapReadOnly().get(0), (byte) 7);
-            eq(m.setProtect(android.system.OsConstants.PROT_READ), true); try { m.mapReadWrite(); throw new AssertionError("written all the same"); } catch (ErrnoException e) { } ByteBuffer c = m.mapReadOnly(); a.put(1, (byte) 8); eq(c.get(1), (byte) 8); eq(c.isReadOnly(), true); SharedMemory.unmap(a); SharedMemory.unmap(b); SharedMemory.unmap(c); m.close(); o.close(); try { m.mapReadOnly(); throw new AssertionError("closed"); } catch (IllegalStateException e) { }
+            eq(m.setProtect(android.system.OsConstants.PROT_READ), true); try { m.mapReadWrite(); throw new AssertionError("written all the same"); } catch (ErrnoException e) { eq(e.errno, android.system.OsConstants.EPERM); } eq(m.setProtect(android.system.OsConstants.PROT_READ | android.system.OsConstants.PROT_WRITE), false); ByteBuffer c = m.mapReadOnly(); a.put(1, (byte) 8); eq(c.get(1), (byte) 8); eq(c.isReadOnly(), true); SharedMemory.unmap(a); SharedMemory.unmap(b); SharedMemory.unmap(c); m.close(); o.close(); try { m.mapReadOnly(); throw new AssertionError("closed"); } catch (IllegalStateException e) { }
             MemoryFile f = new MemoryFile("x", 300); f.writeBytes(new byte[] { 1, 2, 3 }, 0, 290, 3); byte[] d = new byte[10]; eq(f.readBytes(d, 290, 0, 10), 10); eq(Arrays.toString(d), "[1, 2, 3, 0, 0, 0, 0, 0, 0, 0]"); eq(f.length(), 300); try (InputStream i = f.getInputStream()) { eq(Suite.all(i).length, 300); } f.close();
+            // a picture is read from it as from a file, although the file says that it has no size
+            byte[] g = Bitmaps.pack(Bitmap.createBitmap(3, 2, Bitmap.Config.ARGB_8888), Bitmap.CompressFormat.PNG, 100); f = new MemoryFile("y", g.length); f.writeBytes(g, 0, 0, g.length); FileDescriptor t = (FileDescriptor) MemoryFile.class.getMethod("getFileDescriptor").invoke(f);
+            android.system.StructStat z = android.system.Os.fstat(t); eq(android.system.OsConstants.S_ISCHR(z.st_mode) + " " + z.st_size + " " + (z.st_rdev == android.system.Os.stat("/dev/ashmem").st_rdev), "true 0 true"); eq(BitmapFactory.decodeFileDescriptor(t).getWidth(), 3); f.close();
         });
+        if (Surfaces.class.getClassLoader().getResource("lib/arm64-v8a/libsurfaces.so") != null) s.test("which kind of shared memory it is", () -> { System.loadLibrary("surfaces"); eq(kinds(), 0); });
         if (Surfaces.class.getClassLoader().getResource("lib/arm64-v8a/libsurfaces.so") != null) s.test("native pictures", () -> {
             System.loadLibrary("surfaces"); Bitmap q = Bitmap.createBitmap(4, 2, Bitmap.Config.ARGB_8888); q.setPixel(1, 0, RED); HardwareBuffer h; ImageReader r = ImageReader.newInstance(4, 2, PixelFormat.RGBA_8888, 1); Canvas c = r.getSurface().lockCanvas(null); c.drawBitmap(q, 0, 0, null); r.getSurface().unlockCanvasAndPost(c); Image i = next(r); h = i.getHardwareBuffer();
             SharedMemory m = SharedMemory.create("pal", 5000); ByteBuffer b = m.mapReadWrite(); b.put(new byte[] { 1, 2, 3 }); Bitmap z = Bitmap.createBitmap(3, 2, Bitmap.Config.ARGB_8888); z.setPixels(new int[] { RED, GREEN, BLUE, 0x80ffffff, 0x80ffffff, 0x80ffffff }, 0, 3, 0, 0, 3, 2); Object[] back = new HardwareBuffer[1];
             Gl.open(2); eq(nativeImage(h, m, Bitmaps.pack(z, Bitmap.CompressFormat.PNG, 100), back), 0); Gl.close(); eq(b.get(4999), (byte) 42); eq(rgba(i.getPlanes()[0], 1, 0), GREEN); HardwareBuffer o = (HardwareBuffer) back[0]; eq(o.getWidth() + "x" + o.getHeight(), "16x8"); eq(Bitmap.wrapHardwareBuffer(o, null).copy(Bitmap.Config.ARGB_8888, false).getPixel(3, 4), 0xff308000); r.close();
         });
+        if (Surfaces.class.getClassLoader().getResource("lib/arm64-v8a/libsurfaces.so") != null) s.test("textures that share an image", () -> { System.loadLibrary("surfaces"); Gl.open(2); eq(images(), 0); Gl.close(); });
         if (Surfaces.class.getClassLoader().getResource("lib/arm64-v8a/libsurfaces.so") != null) s.test("a path that native code walks along", () -> {
             System.loadLibrary("surfaces"); android.graphics.Path p = new android.graphics.Path(); p.lineTo(9, 9); eq(points(p) != 0, true); p.rewind(); p.moveTo(1, 2); p.lineTo(3, 4); p.quadTo(5, 6, 7, 8); p.cubicTo(9, 10, 11, 12, 13, 14); p.close(); eq(points(p), 0);
         });

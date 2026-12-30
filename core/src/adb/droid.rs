@@ -88,7 +88,7 @@ pub async fn run(sh: &mut Sh, a: &[String], name: &str, fd: &Fds) -> Option<i32>
             0
         }
         "free" => { let (all, used) = (cx.vm().ext.fw.ram_mb as u64 * 1024, cx.vm().host.resident().0); let (h, u) = if a.iter().any(|x| x == "-h" || x == "-m") { (1024, "M") } else { (1, "") }; let f = |n: u64| if h > 1 { format!("{}{u}", n / h) } else { (n * 1024).to_string() }; say(format!("\t\ttotal        used        free      shared     buffers\nMem:   {:>12}{:>12}{:>12}{:>12}{:>12}\n-/+ buffers/cache:  {:>12}{:>12}\nSwap:  {:>12}{:>12}{:>12}\n", f(all), f(used), f(all.saturating_sub(used)), 0, 0, f(used), f(all.saturating_sub(used)), 0, 0, 0)).await }
-        "logcat" => logcat(cx, a, fd).await,
+        "logcat" => logcat(cx, a, fd, sh.stays).await,
         "log" => { let (o, r) = opts(a, "tpb"); let g = |c| o.iter().find(|x| x.0 == c).map(|x| x.1.clone()); let p = g('p').and_then(|p| p.to_lowercase().chars().next().and_then(|c| "vdiwef".find(c))).map_or(4, |i| i as i32 + 2); let t = g('t').unwrap_or("log".into()); cx.vm().log(p, &t, &r.join(" ")); 0 }
         "screencap" => {
             let (o, r) = opts(a, "d");
@@ -202,7 +202,11 @@ pub async fn run(sh: &mut Sh, a: &[String], name: &str, fd: &Fds) -> Option<i32>
 async fn screen(cx: &Cx) -> Vec<u32> {
     let end = cx.vm().host.now() + 3_000_000_000;
     loop {
-        if let Some(p) = crate::fw::view::grab(cx.vm()) { return p; }
+        if let Some(p) = crate::fw::view::grab(cx.vm()) {
+            // (not on the error output: with exec-out that would get into the picture)
+            if let Some(s) = crate::fw::view::veiled(cx.vm()) { cx.vm().log(5, "screencap", &s); }
+            return p;
+        }
         if cx.vm().host.now() > end { let s = &cx.vm().ext.fw.screen; return vec![0xff00_0000; (s.w * s.h) as usize]; }
         cx.sleep(4_000_000).await;
     }
@@ -341,7 +345,9 @@ async fn monkey(cx: &Cx, a: &[String], fd: &Fds) -> i32 {
 pub async fn follow(cx: Cx, v2: bool, words: Vec<String>, rx: Rc<Pipe>, tx: Rc<Pipe>) {
     if !words.is_empty() {
         let o = if v2 { Io::Packet(1, tx.clone(), false) } else { Io::Pipe(tx.clone()) };
-        let r = super::cmds::run(&mut Sh::new(cx), words, Fds { i: Io::Null, e: if v2 { Io::Packet(2, tx.clone(), false) } else { o.clone() }, o }).await;
+        let mut sh = Sh::new(cx);
+        sh.stays = true;
+        let r = super::cmds::run(&mut sh, words, Fds { i: Io::Null, e: if v2 { Io::Packet(2, tx.clone(), false) } else { o.clone() }, o }).await;
         if v2 { tx.q.borrow_mut().extend([3, 1, 0, 0, 0, r as u8]); }
         return;
     }
@@ -416,13 +422,15 @@ async fn input(cx: &Cx, a: &[String], fd: &Fds) -> i32 {
 }
 
 // ---- the log ----
-async fn logcat(cx: &Cx, a: &[String], fd: &Fds) -> i32 {
+/// `stays`: when another app comes, this goes on in its process, with the same words and `--go-on`. The log is a new one there, and all of it is news.
+async fn logcat(cx: &Cx, a: &[String], fd: &Fds, stays: bool) -> i32 {
     let (mut dump, mut form, mut last, mut since, mut pid, mut re, mut max, mut silent, mut binary) = (false, Form { kind: "threadtime".into(), more: vec![] }, None, None, None, None, usize::MAX, false, false);
     let (mut spec, mut bufs): (Vec<String>, Vec<String>) = Default::default();
     let mut out = fd.o.clone();
+    let (mut on, mut keep) = (false, vec!["logcat".to_string(), "--go-on".into()]);
     let mut i = 1;
     while i < a.len() {
-        let x = a[i].as_str();
+        let (x, from) = (a[i].as_str(), i);
         i += 1;
         let (k, mut v) = match x.split_once('=') { Some((k, v)) if k.starts_with("--") => (k, Some(v.to_string())), _ if x.starts_with('-') && !x.starts_with("--") && x.len() > 2 => (&x[..2], Some(x[2..].to_string())), _ => (x, None) };
         let mut val = |i: &mut usize| v.take().unwrap_or_else(|| { *i += 1; a.get(*i - 1).cloned().unwrap_or_default() });
@@ -437,6 +445,7 @@ async fn logcat(cx: &Cx, a: &[String], fd: &Fds) -> i32 {
                 }
             },
             "-t" | "-T" | "--tail" => { let n = val(&mut i); if k == "-t" { dump = true; } match n.parse::<usize>() { Ok(n) => last = Some(n), Err(_) => since = when(&n, cx) } }
+            "--go-on" if stays => on = true,
             "-s" => { silent = true; if x.len() > 2 { spec.push(val(&mut i)); } }
             "-e" | "--regex" => re = Re::new(&val(&mut i), true, false).ok(),
             "-m" | "--max-count" => max = val(&mut i).parse().unwrap_or(max),
@@ -456,6 +465,8 @@ async fn logcat(cx: &Cx, a: &[String], fd: &Fds) -> i32 {
             _ if x.starts_with('-') => { fd.e.write(cx, format!("logcat: unknown option {x}\n").as_bytes()).await; return 1; }
             _ => spec.push(x.into()),
         }
+        // how many old lines there were to be, and how many in all, is not the same for the next process
+        if !(matches!(k, "-m" | "--max-count" | "--go-on") || matches!(k, "-T" | "--tail") && since.is_none()) { keep.extend_from_slice(&a[from..i.min(a.len())]); }
     }
     if binary { fd.e.write(cx, b"logcat: no binary output\n").await; return 1; }
     // tag:priority; later ones win
@@ -470,7 +481,7 @@ async fn logcat(cx: &Cx, a: &[String], fd: &Fds) -> i32 {
     let mut at = 0;
     if let Some(n) = last { let mut v = vec![]; let mut p = 0; while let Some((next, l)) = ring().unwrap().at(p) { if l.map_or(false, |l| want(&l)) { v.push(p.max(ring().unwrap().tail)); } p = next; } at = if n == 0 { p } else { v[v.len().saturating_sub(n)..].first().copied().unwrap_or(p) }; }
     let mut w = W::new(cx, &out);
-    if form.kind != "raw" && (main || crash) && !w.put(format!("--------- beginning of {}\n", if main { "main" } else { "crash" })).await { return 0; }
+    if !on && form.kind != "raw" && (main || crash) && !w.put(format!("--------- beginning of {}\n", if main { "main" } else { "crash" })).await { return 0; }
     let mut n = 0;
     let gone = || match &fd.o { Io::Pipe(p) | Io::Packet(_, p, _) | Io::Tty(p) => p.gone.get(), _ => false };
     loop {
@@ -481,7 +492,13 @@ async fn logcat(cx: &Cx, a: &[String], fd: &Fds) -> i32 {
                 if let Some(l) = l { if want(&l) { if !w.put(text(cx, &l, &form)).await { return 0; } n += 1; if n >= max { break; } } }
             }
             None => {
-                if !w.end().await || dump || cx.leaving() { break; }
+                if !w.end().await || dump { break; }
+                if cx.leaving() {
+                    if max != usize::MAX { keep.extend(["-m".into(), (max - n).to_string()]); }
+                    // (it travels among the arguments of a program, and Windows has little room there)
+                    if stays && keep.iter().map(|x| x.len() + 1).sum::<usize>() < 2 << 10 { return cx.follow(keep).await; }
+                    break;
+                }
                 cx.until(|| if cx.leaving() || gone() || ring().unwrap().head > at { Some(()) } else { None }).await;
                 if gone() { return 0; }
             }

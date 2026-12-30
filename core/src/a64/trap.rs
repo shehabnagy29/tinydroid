@@ -87,19 +87,31 @@ pub fn guard(f: extern "sysv64" fn(u64, u64) -> u64, a: u64, b: u64) -> Option<u
 // ---- panics ----
 // A place in a list that does not exist, a number that does not fit: `catch` and `method` stop that, too, where the program was built to unwind. It
 // happens inside of the function that they call, because nothing unwinds through code that has no tables for it.
-/// What the panic said that was stopped last
-static SAID: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+/// What the panic said that was stopped last, and where it was
+static SAID: std::sync::Mutex<(String, String)> = std::sync::Mutex::new((String::new(), String::new()));
+/// The next one is only passed on by another thread: it was there
+static FROM: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
 /// How many wait for a panic, for each thread that runs native code
 static HELD: [AtomicU64; PLACES] = [const { AtomicU64::new(0) }; PLACES];
 /// The first question of whoever is told about a panic: does somebody wait for one of this thread? If not it has to end the program: a thread that ends
 /// alone leaves a device that stands still.
-pub fn heard(i: &dyn std::fmt::Display) -> bool {
+pub fn heard(i: &std::panic::PanicHookInfo) -> bool {
     if !cfg!(panic = "unwind") || HELD[mine()].load(Relaxed) == 0 && !TRIED.with(|t| t.get()) { return false; }
-    *SAID.lock().unwrap_or_else(|e| e.into_inner()) = i.to_string().replace("panicked at", "panic at").replace('\n', " ");
+    let at = place(i);
+    *SAID.lock().unwrap_or_else(|e| e.into_inner()) = (i.to_string().replace("panicked at", "panic at").replace('\n', " "), at);
     true
 }
-/// What a panic said that made `catch` or `method` answer None; empty: it was a fault
-pub fn said() -> String { std::mem::take(&mut SAID.lock().unwrap_or_else(|e| e.into_inner())) }
+/// What a panic said that made `catch` or `method` answer None, and its place; empty: it was a fault
+pub fn said() -> (String, String) { std::mem::take(&mut SAID.lock().unwrap_or_else(|e| e.into_inner())) }
+pub fn from(at: String) { *FROM.lock().unwrap_or_else(|e| e.into_inner()) = at; }
+/// File and line of a panic in our source. Other source lies in a folder of whoever has built this: of that only the file
+pub fn place(i: &std::panic::PanicHookInfo) -> String {
+    let from = std::mem::take(&mut *FROM.lock().unwrap_or_else(|e| e.into_inner()));
+    let Some(l) = i.location().filter(|_| from.is_empty()) else { return from };
+    let f = l.file().replace('\\', "/");
+    let f = if f.starts_with('/') || f.contains(':') { f.rsplit('/').next().unwrap_or("") } else { &f };
+    format!("{}:{}", f.replace('/', "."), l.line())
+}
 thread_local! { static TRIED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
 /// The same for a thread that helps, whichever it is: it runs no native code and has no number in the lists above, or shares one with the first thread. None: a panic
 pub fn tried<T>(f: impl FnOnce() -> T) -> Option<T> {

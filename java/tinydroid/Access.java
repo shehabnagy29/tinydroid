@@ -184,7 +184,7 @@ public abstract class Access extends IAccessibilityManager.Stub {
             int k = a == AccessibilityService.GLOBAL_ACTION_BACK ? KeyEvent.KEYCODE_BACK : a == AccessibilityService.GLOBAL_ACTION_HOME ? KeyEvent.KEYCODE_HOME : 0;
             if (k == 0) return false;
             Handler h = new Handler(Boot.looper);
-            for (int i = 0; i < 2; i++) { int n = i; h.post(() -> { long t = SystemClock.uptimeMillis(); Wm.input(n, 0, 0, t, t * 1000000, k, 0); }); }
+            for (int i = 0; i < 2; i++) { int n = i; h.post(() -> Wm.input(n, 0, 0, SystemClock.uptimeMillis() * 1000000, k, 0)); }
             return true;
         }
         public float getMagnificationScale(int d) { return 1; }

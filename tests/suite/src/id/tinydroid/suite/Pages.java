@@ -61,6 +61,8 @@ public abstract class Pages extends Service {
                     case 10: out.writeInt(keys(true)); return true;
                     case 11: out.writeLong(room()); return true;
                     case 12: out.writeInt(variable(in.readInt())); return true;
+                    // what a browser does with the threads that Android has for work on the side
+                    case 14: { ThreadPoolExecutor e = (ThreadPoolExecutor) AsyncTask.THREAD_POOL_EXECUTOR; out.writeInt(e.isShutdown() ? 1 : 0); try { out.writeInt(e.submit(android.os.Process::myPid).get()); } catch (Exception x) { throw new IllegalStateException(x); } e.shutdown(); return true; }
                     case 13: { Surface s = Surface.CREATOR.createFromParcel(in); out.writeInt(!s.isValid() ? 0 : paint(s, in.readInt()) ? 1 : 2); s.release(); return true; }
                 }
                 return false;
@@ -110,6 +112,8 @@ public abstract class Pages extends Service {
                 synchronized (lock) { Suite.eq(a.ask(5, back, 20).readInt(), 41); }
                 // a file that goes over, and that ends with the process
                 ParcelFileDescriptor[] io = ParcelFileDescriptor.createPipe(); a.ask(6, io[1], "hail"); io[1].close(); java.io.InputStream in = new ParcelFileDescriptor.AutoCloseInputStream(io[0]); byte[] h = new byte[9]; Suite.eq(in.read(h), 4); Suite.eq(new String(h, 0, 4), "hail");
+                // threads for work on the side: each process has its own, and one that ends them ends nobody else's
+                for (Link l : new Link[] { a, b }) { q = l.ask(14); Suite.eq(q.readInt(), 0); Suite.eq(q.readInt(), l == a ? pa : pb); } Suite.eq(((ThreadPoolExecutor) AsyncTask.THREAD_POOL_EXECUTOR).isShutdown(), false);
                 // a window of the app into which the other process draws; one that was given back is none over there, either
                 ImageReader r = ImageReader.newInstance(8, 8, PixelFormat.RGBA_8888, 2); Surface w = r.getSurface(); Suite.eq(b.ask(13, w, 0xff336699).readInt(), 1);
                 try (Image i = r.acquireNextImage()) { Suite.eq(i.getPlanes()[0].getBuffer().order(ByteOrder.LITTLE_ENDIAN).getInt(0), 0xff336699); } Suite.eq(w.isValid(), true); r.close(); w.release(); Suite.eq(b.ask(13, w, 0).readInt(), 0);

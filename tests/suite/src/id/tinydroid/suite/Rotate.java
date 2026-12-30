@@ -81,19 +81,22 @@ public class Rotate extends Activity {
         }
     }
 
+    /** Does its intent say that it begins a task? An activity that wants one of its own and finds nothing there starts itself once more and ends. */
+    static String task(Intent i) { return (i.getFlags() & Intent.FLAG_ACTIVITY_NEW_TASK) != 0 ? " as a task" : ""; }
     /** Looks in onCreate whether the work is done that was begun before it was started */
     public static class After extends Activity {
         static volatile int done;
+        static volatile String how;
         static final BlockingQueue<Integer> found = new LinkedBlockingQueue<>();
-        @Override protected void onCreate(Bundle b) { super.onCreate(b); found.add(done); finish(); }
+        @Override protected void onCreate(Bundle b) { super.onCreate(b); how = task(getIntent()); found.add(done); finish(); }
     }
     /** There is only one of it (singleTask), until everything begins anew */
     public static class Single extends Activity {
         static final BlockingQueue<String> log = new LinkedBlockingQueue<>();
         static int made;
         final int me = ++made;
-        @Override protected void onCreate(Bundle b) { super.onCreate(b); log.add("made " + me); }
-        @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); log.add("told " + me); }
+        @Override protected void onCreate(Bundle b) { super.onCreate(b); log.add("made " + me + task(getIntent())); }
+        @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); log.add("told " + me + task(i)); }
         @Override protected void onDestroy() { super.onDestroy(); log.add("gone " + me); }
     }
     /** The last test: the activity of the others is gone afterwards */
@@ -102,13 +105,14 @@ public class Rotate extends Activity {
             Intent i = new Intent(s, Single.class);
             BlockingQueue<String> l = Single.log;
             s.startActivity(i);
-            eq(l.poll(5, TimeUnit.SECONDS), "made 1");
+            // (it hears that it is one, although nobody has asked for it)
+            eq(l.poll(5, TimeUnit.SECONDS), "made 1 as a task");
             s.startActivity(i);
-            eq(l.poll(5, TimeUnit.SECONDS), "told 1");
+            eq(l.poll(5, TimeUnit.SECONDS), "told 1 as a task");
             s.startActivity(new Intent(i).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK));
             java.util.TreeSet<String> two = new java.util.TreeSet<>();
             for (int k = 0; k < 2; k++) two.add(String.valueOf(l.poll(5, TimeUnit.SECONDS)));
-            eq(two.toString(), "[gone 1, made 2]");
+            eq(two.toString(), "[gone 1, made 2 as a task]");
             for (int k = 0; k < 100 && !s.isDestroyed(); k++) Thread.sleep(20);
             eq(s.isDestroyed(), true);
         });
@@ -139,6 +143,14 @@ public class Rotate extends Activity {
             s.runOnUiThread(() -> s.startActivity(new Intent(s, After.class)));
             eq(After.found.poll(5, TimeUnit.SECONDS), 3);
             t.interrupt(); a.shutdown(); b.shutdown();
+        });
+        s.test("what an intent says about a task", () -> {
+            Intent i = new Intent(s, After.class);
+            // one activity starts another, or two of them: the second one is started by the first
+            s.startActivity(i); eq(After.found.poll(5, TimeUnit.SECONDS), After.done); eq(After.how, "");
+            s.startActivities(new Intent[] { i, i }); for (int k = 0; k < 2; k++) { eq(After.found.poll(5, TimeUnit.SECONDS), After.done); eq(After.how, ""); }
+            // no activity has started this one
+            android.app.PendingIntent.getActivity(s, 0, i, 0).send(); eq(After.found.poll(5, TimeUnit.SECONDS), After.done); eq(After.how, " as a task"); eq(task(i), "");
         });
         s.test("the name of a window", () -> {
             View v = s.getWindow().getDecorView(), in = ((ViewGroup) s.findViewById(android.R.id.content)).getChildAt(0);

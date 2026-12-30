@@ -130,7 +130,7 @@ t_wine() {
   w "$EXE" w --adb $p > $O/w.log 2>&1 & a=$!
   ok "Wine: a window comes" "till 60 '[ \"\$(starts w)\" = 1 ] && adb connect 127.0.0.1:$p | grep -q connected.to && app home'" $O/w.log
   # those without a window end with 3; those with one bring the one that is there to the front, and give it what they were to open
-  l=(); r=(); w "$EXE" x1 --serve 0 > $O/x1.log 2>&1 & l+=($!); w "$e" x2 --serve 0 --from 1 --rose 000000010000000100000000000000000000000000000000 > $O/x2.log 2>&1 & l+=($!)
+  l=(); r=(); w "$EXE" x1 --serve 0 > $O/x1.log 2>&1 & l+=($!); w "$e" x2 --serve 0 --from 1 --rose 00000001000000010000000000000000000000000000000000000000 > $O/x2.log 2>&1 & l+=($!)
   w "$EXE" x3 > $O/x3.log 2>&1 & l+=($!); w "$e" x4 $i > $O/x4.log 2>&1 & l+=($!); for n in ${l[@]}; do wait $n; r+=($?); done
   ok "Wine: a second start (${r[*]})" "[ '${r[*]}' = '3 3 0 0' ] && [ -z \"\$(ls -d $T/x? 2> /dev/null)\" ]" $O/x1.log
   # one in a box, where the names are others, would have this lock. (Wine makes one of Linux from it; Python may print its own code when it fails, so it is a whole line that counts)
@@ -138,11 +138,13 @@ t_wine() {
   ok "Wine: a file of the system is locked as well" "! byte 0 | grep -qx 'got it'"
   ok "Wine: what it was to open goes to the first one, which opens it" "till 20 '[ -f $T/w/data/app/more.apk ] && app hello'" $T/w/tinydroid.log
   # changes of the app, while others try
-  touch $T/try; : > $T/codes; l=(); S=20 others 3 w "$EXE" y --serve 0; r=$(starts w)
+  HOME=$T/adb ANDROID_ADB_SERVER_PORT=15048 $ADB -s 127.0.0.1:$p logcat -v raw -s Turn > $O/logcat.log 2>&1 & l=$!
+  touch $T/try; : > $T/codes; S=20 others 3 w "$EXE" y --serve 0; r=$(starts w)
   for n in $(seq $c); do
     if [ $((n % 2)) = 0 ]; then e=hello; how="-n id.tinydroid.hello/.MainActivity"; else e=home; how="-a android.intent.action.MAIN -c android.intent.category.HOME"; fi
-    till 20 "go $how" && till 20 "[ \$(starts w) -ge $((r + n)) ] && app $e" || break
+    till 20 "go $how" && till 20 "[ \$(starts w) -ge $((r + n)) ] && app $e" || break; adb -s 127.0.0.1:$p shell log -t Turn $n
   done
+  ok "Wine: one adb logcat has seen all of them" "till 5 '[ \"\$(tr -d \"\\\\r\" < $O/logcat.log | xargs)\" = \"$(seq $c | xargs)\" ]' && kill -0 $l" $O/logcat.log; kill $l
   rm $T/try; wait $(jobs -p | grep -v "^$a$")
   ok "Wine: $c changes of the app" "[ \$(starts w) = $((r + c)) ]" $T/w/tinydroid.log; ok "Wine: and nobody got in between ($(sort $T/codes | uniq -c | tr -s ' \n' ' '))" "only3 5"
   ok "Wine: and the file is still locked" "! byte 0 | grep -qx 'got it'"

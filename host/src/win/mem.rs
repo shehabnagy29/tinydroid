@@ -194,6 +194,46 @@ pub fn view(h: H, off: u64, n: usize, write: bool) -> Result<usize, i32> {
         if p == 0 { Err(e) } else { Ok(p) }
     }
 }
+/// The same for writing, `n` bytes long although the file is shorter: `longer` shows the rest once the file has it. Wine does not know how.
+fn ahead(h: H, off: u64, n: usize) -> Option<usize> {
+    let nt = ntdll()?;
+    unsafe {
+        let s = section(nt, h)?;
+        let (mut p, mut n, off) = (0, n, off as i64);
+        let r = (nt.map)(s, GetCurrentProcess(), &mut p, 0, 0, &off, &mut n, 1, RESERVE, 4);
+        CloseHandle(s);
+        (r >= 0).then_some(p)
+    }
+}
+/// The file has `n` bytes now, and all views of it that have room may show them.
+fn longer(h: H, n: u64) -> bool {
+    let Some(nt) = ntdll() else { return false };
+    unsafe {
+        let Some(s) = section(nt, h) else { return false };
+        let mut n = n as i64;
+        let r = (nt.extend)(s, &mut n);
+        CloseHandle(s);
+        r >= 0
+    }
+}
+/// CreateFileMapping gives none that may get longer, and MapViewOfFile refuses what is longer than the file.
+#[derive(Clone, Copy)]
+struct Nt {
+    create: unsafe extern "system" fn(*mut H, u32, usize, usize, u32, u32, H) -> i32,
+    map: unsafe extern "system" fn(H, H, *mut usize, usize, usize, *const i64, *mut usize, u32, u32, u32) -> i32,
+    extend: unsafe extern "system" fn(H, *mut i64) -> i32,
+}
+fn ntdll() -> Option<Nt> {
+    static F: std::sync::OnceLock<Option<Nt>> = std::sync::OnceLock::new();
+    *F.get_or_init(|| unsafe {
+        if super::wine() { return None; }
+        let f = [far("ntdll.dll", c"NtCreateSection"), far("ntdll.dll", c"NtMapViewOfSection"), far("ntdll.dll", c"NtExtendSection")];
+        if f.contains(&0) { return None; }
+        Some(Nt { create: std::mem::transmute(f[0]), map: std::mem::transmute(f[1]), extend: std::mem::transmute(f[2]) })
+    })
+}
+/// All rights, among them to make it longer; as long as the file is now
+unsafe fn section(nt: Nt, h: H) -> Option<H> { let mut s = 0; ((nt.create)(&mut s, 0xf001f, 0, 0, 4, 0x800_0000, h) >= 0).then_some(s) }
 /// A read-only view of a whole file that stays.
 pub fn whole(h: H, n: usize) -> Result<usize, i32> {
     let p = view(h, 0, n, false)?;
@@ -221,11 +261,13 @@ fn map(a: u64, n: usize, p: i32, flags: i32, file: Option<(H, u64)>, off: u64, p
         let len = (n + skip).min(size.saturating_sub(off - skip as u64) as usize);
         // Who may write to the file, but only reads here, sees at once what is written through another mapping. Only the system can do that,
         // too, and it lets nobody have this kind who may not write.
-        let both = if shared && !w && !fixed && off < size { view(h, off - skip as u64, len, true).ok() } else { None };
+        // Databases such as LMDB map much more than the file has and let it grow afterwards.
+        let write = || { let from = off - skip as u64; if n + skip > up(len) { if let Some(b) = ahead(h, from, n + skip) { return Ok((b, n + skip)); } } view(h, from, len, true).map(|b| (b, len)) };
+        let both = if shared && !w && !fixed && off < size { write().ok() } else { None };
         if w || both.is_some() || !fixed && p & 2 == 0 && n >= 4 * GRAIN && off < size {
             if fixed { return Err(19); }
             if off >= size { return Err(22); }
-            let b = match both { Some(b) => { let mut o = 0; unsafe { VirtualProtect(b, len, prot(p), &mut o); } b } None => view(h, off - skip as u64, len, w)? };
+            let (b, len) = match both { Some((b, l)) => { let mut o = 0; each(b, b + up(l), |q, k| unsafe { VirtualProtect(q, k, prot(p), &mut o); }); (b, l) } None if w => write()?, None => (view(h, off - skip as u64, len, false)?, len) };
             let f = t.keep(h).ok_or(24)?;
             t.r.insert(b, R { end: b + up(len), live: up(len) - skip, view: true });
             t.put(b + skip, M { end: b + up(len), prot: p, clean: !w && both.is_none(), src: Src::File(f, off), view: true, shared });
@@ -341,9 +383,25 @@ pub fn fault(a: usize, write: bool) -> bool {
     if crate::cold::mine() { super::page::die("a page of a mapping was needed with the lock of the packer\n"); }
     let mut t = maps();
     let (s, m) = match t.m.range(..=a).next_back() { Some((s, m)) if a < m.end => (*s, *m), _ => return false };
-    if m.view || if write { m.prot & 2 == 0 } else { m.prot & 7 == 0 } { return false; }
+    if if write { m.prot & 2 == 0 } else { m.prot & 7 == 0 } { return false; }
     let p = a & !(PAGE - 1);
     let old = look(p);
+    if m.view {
+        // behind what the file had when somebody looked last
+        let Src::File(f, o) = m.src else { return false };
+        if !m.shared || m.clean { return false; }
+        // another thread was faster
+        if old.state == COMMIT { return old.prot == prot(m.prot) && old.prot > 1; }
+        let h = t.files[f as usize].0;
+        let n = super::fs::size(h);
+        if o + (p - s) as u64 >= n || !longer(h, n) || look(p).state != COMMIT { return false; }
+        // the new pages may be written, whatever the guest has said about them
+        let (from, to) = (old.base, old.base + old.size);
+        for (k, m) in t.m.range(..=from).next_back().into_iter().chain(t.m.range(from + 1..to)) {
+            if m.view && m.end > from && prot(m.prot) != 4 { let mut x = 0; each((*k).max(from), m.end.min(to), |q, l| unsafe { VirtualProtect(q, l, prot(m.prot), &mut x); }); }
+        }
+        return true;
+    }
     // another thread was faster
     if old.state == COMMIT { return old.prot == prot(m.prot) && old.prot > 1; }
     match m.src {
@@ -399,7 +457,14 @@ pub fn reclaim(deep: bool, most: u64) -> (usize, usize, bool) {
         let (k, e, clean) = t.views[i];
         if !clean && super::wine() { continue; }
         let mut p = k.max(t.next);
-        while p < e { let n = (e - p).min(PART); forget(p, n); f += n; p += n; if late() { t.next = p; return (f, 0, false); } }
+        while p < e {
+            // (behind the end of the file there is nothing)
+            let m = look(p);
+            let q = (m.base + m.size).min(e);
+            if q <= p { break; }
+            if m.state != COMMIT { p = q; continue; }
+            while p < q { let n = (q - p).min(PART); forget(p, n); f += n; p += n; if late() { t.next = p; return (f, 0, false); } }
+        }
     }
     t.next = usize::MAX;
     if t.got.len() == t.got.capacity() {

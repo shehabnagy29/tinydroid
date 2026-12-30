@@ -1,7 +1,9 @@
 //! What no app may see, although it lies in the folder that is their whole world: the accounts that apps keep (`app-accounts`), and which addresses of the
-//! computer's browser come back to an app (`schemes`, link.rs), and which Java methods are worth translating and which classes belong together (`warm`, dj/warm.rs in the core, `places`, near.rs; no secret, so they are not sealed). On Windows the first one is sealed for this user, elsewhere only he can read it.
+//! computer's browser come back to an app (`schemes`, link.rs), what waits for the statistics, which says what has crashed and what kind of computer this is (`tally`, tally.rs), and which Java methods are worth translating and which classes belong together (`warm`, dj/warm.rs in the core, `places`, near.rs; no secret, so they are not sealed). On Windows the first one is sealed for this user, elsewhere only he can read it.
+/// The home screen runs here, and nothing of any app: it sends the statistics.
+pub static HOME: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 /// Is this path of the guest one of ours? Windows does not care about big and small letters. (`akun`: accounts that an older version has left.)
-pub fn ours(p: &str) -> bool { p.len() > 13 && p.as_bytes()[1] | 32 == b'd' && { let p = p.to_lowercase(); p.starts_with("/data/system/app-accounts") || p.starts_with("/data/system/warm") || p.starts_with("/data/system/places") || p.starts_with("/data/system/code-") || p.starts_with("/data/system/schemes") || p.starts_with("/data/system/akun") } }
+pub fn ours(p: &str) -> bool { p.len() > 13 && p.as_bytes()[1] | 32 == b'd' && { let p = p.to_lowercase(); p.starts_with("/data/system/app-accounts") || p.starts_with("/data/system/warm") || p.starts_with("/data/system/places") || p.starts_with("/data/system/code-") || p.starts_with("/data/system/schemes") || p.starts_with("/data/system/akun") || p.starts_with("/data/system/tally") && !HOME.load(std::sync::atomic::Ordering::Relaxed) } }
 /// A folder above them stays where it is, or somebody would find them somewhere else.
 pub fn above(p: &str) -> bool { matches!(tinydroid_core::vfs::norm(p).to_lowercase().as_str(), "/" | "/data" | "/data/system") }
 /// Without `put` what is there; with it that is kept, and nothing at all means that the file goes.

@@ -132,6 +132,12 @@ public class WebTest extends Activity {
         test("scroll", () -> { is(get(() -> w.canScrollVertically(1)), "down"); is(!get(() -> w.canScrollVertically(-1)), "up"); drag(w.getWidth() / 2, w.getHeight() * 3 / 4, w.getHeight() / 4); for (int i = 0; i < 50 && get(() -> w.getScrollY()) <= 100; i++) Thread.sleep(60); int y = get(() -> w.getScrollY()); is(y > 100, "scrolled to " + y); is(js("Math.round(scrollY)").length() > 2, "page"); });
         // a browser on a desk goes back when somebody swipes to the right, a WebView never does
         test("swipe sideways", () -> { String u = js("location.href"); eq(get(() -> w.canGoBack()), true); drag(w.getWidth() / 5, w.getWidth() * 9 / 10, w.getHeight() / 2, w.getHeight() / 2); Thread.sleep(700); eq(js("location.href"), u); drag(w.getWidth() * 9 / 10, w.getWidth() / 5, w.getHeight() / 2, w.getHeight() / 2); Thread.sleep(700); eq(js("location.href"), u); });
+        // keys can be fingers, several at once: each lifts for itself
+        test("several fingers", () -> {
+            js("window.log=[];for(const n of ['start','move','end','cancel'])addEventListener('touch'+n,e=>{log.push(n+' '+e.touches.length);e.preventDefault()},{passive:false})"); painted();
+            long t = SystemClock.uptimeMillis();
+            hand(t, 0, 0, 0); hand(t, 5 | 1 << 8, 0, 0, 1); hand(t, 6, 0, 0, 1); hand(t, 2, 40, 1); hand(t, 1, 40, 1); soon("log.join()", "\"start 1,start 2,end 1,move 1,end 0\"");
+        });
         test("headers", () -> { ui(() -> { w.getSettings().setUserAgentString(w.getSettings().getUserAgentString() + " Example"); w.loadUrl(base + "/header", Collections.singletonMap("X-Tinydroid", "ya")); }); until("finished"); String s = js("document.getElementById('k').textContent"); is(s.startsWith("\"ya|Mozilla/5.0 (Linux; Android 11; Tinydroid") && s.endsWith(" Example\""), s); eq(js("navigator.userAgent.endsWith('Example')+' '+devicePixelRatio+' '+innerWidth+' '+('ontouchstart' in window)"), "\"true 2 360 true\""); });
         test("post", () -> { ui(() -> w.postUrl(base + "/signin", "user=ani&password=ab".getBytes())); until("finished"); eq(js("document.getElementById('h').textContent"), "\"Hello ani, password of 2 letters\""); });
         test("status", () -> { ui(() -> w.loadUrl(base + "/gone")); eq(until("status"), "status 404 " + base + "/gone"); until("finished"); });
@@ -279,6 +285,12 @@ public class WebTest extends Activity {
         long t = SystemClock.uptimeMillis();
         for (int a : new int[] { 0, 1 }) { get(() -> { MotionEvent e = MotionEvent.obtain(t, SystemClock.uptimeMillis(), a, x, y, 0); w.dispatchTouchEvent(e); e.recycle(); return 0; }); Thread.sleep(60); }
         js("1");
+    }
+    /** What these fingers do, each at a place of its own, so far below it */
+    void hand(long t, int action, float far, int... ids) throws Exception {
+        MotionEvent.PointerProperties[] p = new MotionEvent.PointerProperties[ids.length]; MotionEvent.PointerCoords[] c = new MotionEvent.PointerCoords[ids.length];
+        for (int i = 0; i < ids.length; i++) { p[i] = new MotionEvent.PointerProperties(); p[i].id = ids[i]; c[i] = new MotionEvent.PointerCoords(); c[i].x = 100 + 200 * ids[i]; c[i].y = 300 + far; }
+        get(() -> { MotionEvent e = MotionEvent.obtain(t, SystemClock.uptimeMillis(), action, ids.length, p, c, 0, 0, 1, 1, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0); w.dispatchTouchEvent(e); e.recycle(); return 0; }); Thread.sleep(60);
     }
     void drag(float x, float from, float to) throws Exception { drag(x, x, from, to); }
     void drag(float x0, float x1, float from, float to) throws Exception {

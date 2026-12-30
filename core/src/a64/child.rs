@@ -216,6 +216,7 @@ pub fn mapped(vm: &mut Vm, a: u64, n: u64, prot: i32, shared: bool, file: bool) 
 /// munmap. What another one still has there stays
 pub fn unmap(vm: &mut Vm, a: u64, n: u64) {
     let p = vm.proc();
+    super::proc::cut(&mut p.maps, a, n);
     let mut v = vec![(a, a + up(n))];
     if !p.exe.is_empty() { cut(&mut p.areas, a, a + up(n)); for q in &p.aside { v = rest(&q.areas, v); } }
     for (f, t) in v { vm.ext.files.fs.munmap(f, (t - f) as usize); }

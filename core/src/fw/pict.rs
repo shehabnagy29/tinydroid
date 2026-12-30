@@ -59,7 +59,7 @@ pub fn file(vm: &mut Vm, fd: Ref) -> Result<Vec<u8>, Trap> {
     let own = crate::natives::io::fd_int(vm, fd);
     let copy = super::proxy::whole(vm, own)?;
     let fd = copy.unwrap_or(own);
-    let n = vm.ext.files.fstat(fd).map_or(0, |s| s.size);
+    let n = vm.ext.files.length(fd).unwrap_or(0);
     let p = vm.ext.files.seek(own, 0, 1).unwrap_or(0);
     let mut v = vec![];
     for k in [64, usize::MAX] {

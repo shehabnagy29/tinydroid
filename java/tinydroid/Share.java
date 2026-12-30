@@ -168,7 +168,7 @@ public final class Share extends Activity {
         i.setClipData(null); i.removeExtra(Intent.EXTRA_STREAM);
         i.setSelector(null); i.setComponent(new ComponentName(d.app.pkg, d.name));
         String t = type();
-        if (String.valueOf(i.getAction()).startsWith(Intent.ACTION_SEND)) { i.setDataAndType(null, t); StringBuilder s = new StringBuilder(); for (Uri u : l) s.append(u).append('\n'); if (l.size() > 0) i.putExtra("tinydroid.streams", s.toString()); } else i.setDataAndType(l.get(0), t);
+        if (String.valueOf(i.getAction()).startsWith(Intent.ACTION_SEND)) { i.setDataAndType(null, t); StringBuilder s = new StringBuilder(); for (Uri u : l) s.append(u).append('\n'); if (l.size() > 0) i.putExtra("tinydroid.streams", s.toString()); } else i.setDataAndType(l.isEmpty() ? null : l.get(0), t);
         finish();
         Atm.get().leave("open " + d.app.file + " " + i.toUri(Intent.URI_INTENT_SCHEME));
     }
@@ -179,6 +179,7 @@ public final class Share extends Activity {
         ArrayList<Uri> l = new ArrayList<>();
         for (String u : s.split("\n")) if (!u.isEmpty()) l.add(Uri.parse(u));
         i.removeExtra("tinydroid.streams");
+        if (l.isEmpty()) return i;
         ClipData c = null;
         for (Uri u : l) { ClipData.Item x = new ClipData.Item(u); if (c == null) c = new ClipData("", new String[] { String.valueOf(i.getType()) }, x); else c.addItem(x); }
         i.setClipData(c);

@@ -210,8 +210,8 @@ pub fn deliver(vm: &mut Vm, c: Cb) -> NRes {
         }
         Cb::Input(_, e) => {
             let c = vm.boot("Ltinydroid/Wm;");
-            let m = vm.method(c, "input", "(IFFJJII)V");
-            Err(Trap::call(m, &[e.action as u32, e.x.to_bits(), e.y.to_bits(), e.down as u32, (e.down >> 32) as u32, e.time as u32, (e.time >> 32) as u32, e.key as u32, e.meta as u32]))
+            let m = vm.method(c, "input", "(IFFJII)V");
+            Err(Trap::call(m, &[e.action as u32, e.x.to_bits(), e.y.to_bits(), e.time as u32, (e.time >> 32) as u32, e.key as u32, e.meta as u32]))
         }
         Cb::Vsync(_) => Ok(0),
     }
@@ -222,7 +222,7 @@ pub fn inject(vm: &mut Vm, e: InputEv) {
     if l == 0 { return; }
     let q = &mut vm.ext.fw.loopers[l as usize].cbs;
     // moves that nobody has looked at yet collapse into the newest one
-    if e.action == 2 { if let Some(Cb::Input(_, p)) = q.back_mut() { if p.action == 2 { *p = e; return; } } }
+    if e.action == 2 { if let Some(Cb::Input(_, p)) = q.back_mut() { if p.action == 2 && p.meta == e.meta { *p = e; return; } } }
     q.push_back(Cb::Input(0, e));
     wake_looper(vm, l);
 }

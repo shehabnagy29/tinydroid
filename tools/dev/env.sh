@@ -7,5 +7,5 @@ BIN=${BIN:-$R/target/quick/tinydroid}
 EXE=${EXE:-$R/target/x86_64-pc-windows-gnu/quick/tinydroid.exe}
 WINE=${WINE:-wine}; export WINEPREFIX=${WINEPREFIX:-$TOOLS/wine} WINEDEBUG=${WINEDEBUG:--all} WINEARCH=win64
 export LC_ALL=C.UTF-8
-# paths of this computer as the Windows program wants them
-wpath() { local x; a=(); for x in "$@"; do case "$x" in /*) a+=("Z:${x//\//\\}");; *) a+=("$x");; esac; done; }
+# paths of this computer as the Windows program wants them (what --open names is one of the device)
+wpath() { local x o; a=(); for x in "$@"; do case "$o$x" in /*) a+=("Z:${x//\//\\}");; *) a+=("$x");; esac; o=; [ "$x" != --open ] || o=$x; done; }

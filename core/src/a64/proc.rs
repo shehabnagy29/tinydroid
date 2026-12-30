@@ -39,6 +39,8 @@ pub const QUIET: u64 = 1 << 2 | 1 << 9 | 1 << 12;
 impl Ctx {
     pub fn new(cpu: Cpu, tid: u32) -> Ctx { Ctx { cpu, frames: vec![], pend: Pend::None, locals: vec![0], exc: 0, tid, clear_tid: 0, sigmask: QUIET, altstack: (0, 0), started: false, name: String::new(), joinable: false, insns: 0, egl: 0, tail: 0, marks: vec![], again: false, sigpend: 0, sigs: Default::default(), oldmask: None, held: vec![], deputy: 0, of: 0, late: vec![], env: 0, due: None, trap: None, tied: false, hot: false, burst: 0 } }
 }
+/// What is mapped from files: from, to, file, offset, protection, who has asked for it (realm.rs)
+pub type Map = (u64, u64, String, u64, i32, u16);
 #[derive(Default)]
 pub struct Proc {
     /// Path.mNativePath, once native code has asked for that field: what it points to is made when somebody reads it
@@ -68,14 +70,13 @@ pub struct Proc {
     pub bridge: HashMap<u32, u64>,
     /// the thread that makes others, see `born`
     maker: u32,
-    pub maps: Vec<(u64, u64, String, u64, i32, u16)>, // from, to, file, offset, protection, who has asked for it (realm.rs)
+    pub maps: Vec<Map>,
     pub stack: (u64, u64), // of the main thread
     pub cwd: String, /* what is less important than this the app does not want in the log; 0: nobody has said */ pub least: i32,
     /// how long whoever reads a socket waits, in ns, if somebody has said so (SO_RCVTIMEO), by number
     pub waits: HashMap<i32, u64>,
     /// the program that this process is, if it is not an app; who of it is here, what that has mapped, and the others (child.rs)
     pub exe: String, /* with what it was started */ line: Vec<String>, pub who: super::child::Who, /* who has started the program */ pub from: u32, pub areas: super::child::Areas, pub aside: Vec<Box<super::child::Task>>, /* how the program itself has ended, by which signal if it was one, and whether nobody is left */ pub code: Option<i32>, pub fell: i32, pub empty: bool, /* the open files of its jobs (adb/exec.rs) */ pub spare: Vec<Option<crate::vfs::Fd>>, /* which of its descriptors end with execve */ pub ends: std::collections::BTreeSet<i32>,
-    pub epoch: u64,
     pub count: u64,
     pub hle_calls: u64,
     /// how often each of our functions was called the long way, by number
@@ -145,7 +146,7 @@ const STACK: u64 = 8 << 20;
 /// Anonymous, file and fixed mappings. Executable makes no difference here.
 pub fn mmap(vm: &mut Vm, addr: u64, len: u64, prot: i32, flags: i32, fd: i32, off: u64) -> Result<u64, i32> {
     let f = &mut vm.ext.files;
-    let exec = prot & 4 != 0;
+    let (exec, want) = (prot & 4 != 0, prot);
     // code stays as it is in the file, so that its pages can be dropped at any time
     let prot = if exec { prot & !4 | 1 } else { prot };
     let (mut path, mut file) = (String::new(), false);
@@ -154,27 +155,36 @@ pub fn mmap(vm: &mut Vm, addr: u64, len: u64, prot: i32, flags: i32, fd: i32, of
         let h = h.borrow();
         path = h.path.clone();
         match &h.kind {
-            // what may only be read is not written by way of memory that others see
-            FKind::File(_) if prot & 2 != 0 && flags & 1 != 0 && h.flags & 3 == 0 => return Err(13),
-            FKind::File(x) => { let x = *x; file = true; f.fs.mmap(addr, len as usize, prot, flags, Some(x), off)? }
             FKind::Bytes(b) => { let p = f.fs.mmap(addr, len as usize, 3, flags & 0x10 | 0x22, None, 0)?; let s = (off as usize).min(b.len()); let n = (b.len() - s).min(len as usize); sl(p, n as u64).copy_from_slice(&b[s..s + n]); p }
             FKind::Zero => f.fs.mmap(addr, len as usize, prot, flags | 0x20, None, 0)?,
-            _ => return Err(19),
+            k => { let x = h.place(&mut *f.fs, want, flags & 1 != 0, len)?; if let FKind::Mem(m) = k { path = m.called(); } file = true; f.fs.mmap(addr, len as usize, prot, flags, Some(x), off)? }
         }
     };
     super::child::mapped(vm, r, len, prot, flags & 1 != 0, file);
     let (p, realm) = (vm.proc(), vm.realm());
+    if flags & 0x10 != 0 || !path.is_empty() { cut(&mut p.maps, r, len); }
     if path.is_empty() { return Ok(r); }
     let lc = path.ends_with("/libc.so");
     if prot & 2 != 0 && flags & 1 == 0 && path.starts_with("/system/lib64/") { apart(vm, fd, r, off, len); }
     let ff = if exec && (path.contains("ffmpeg") || path.contains("avcodec")) { path.clone() } else { String::new() };
-    p.maps.retain(|m| m.0 != r);
     p.maps.push((r, r + len, path, off, if exec { prot | 4 } else { prot }, realm));
     if lc { hle::mapped(vm, r, off, len, exec); }
     if !ff.is_empty() { super::ff::mapped(vm, r, off, &ff); }
     Ok(r)
 }
 
+/// This part of the memory is not from a file any more. What lies before and behind it stays.
+pub fn cut(l: &mut Vec<Map>, a: u64, n: u64) {
+    let e = a + (n + 4095 & !4095);
+    if l.iter().any(|m| m.0 < e && a < m.1) { *l = l.drain(..).flat_map(|m| { let b = m.0.max(e); [(b, m.1, m.2.clone(), m.3 + (b - m.0), m.4, m.5), (m.0, m.1.min(a), m.2, m.3, m.4, m.5)] }).filter(|m| m.0 < m.1).collect(); }
+}
+/// mremap: `n` bytes are at `to` now that were `o` bytes at `a`. Databases that grow do that.
+fn moved(l: &mut Vec<Map>, a: u64, o: u64, to: u64, n: u64) {
+    let m = l.iter().find(|m| m.0 <= a && a < m.1).map(|m| (to, to + n, m.2.clone(), m.3 + (a - m.0), m.4, m.5));
+    cut(l, a, o);
+    cut(l, to, n);
+    l.extend(m);
+}
 /// A thread of a realm has got memory: whose is it, if the realm ends? `by`: whoever has called mmap
 fn asked(vm: &mut Vm, at: u64, n: u64, flags: u64, by: u64) {
     let n = n + 4095 & !4095;
@@ -202,7 +212,7 @@ pub fn stack_left(vm: &mut Vm, realm: u16, tls: u64) {
 /// for the linker still knows them. What libc has stays, too: it is the same for all.
 pub fn left(vm: &mut Vm, realm: u16) {
     for (a, e, k) in std::mem::take(&mut vm.realms.all[realm as usize].asked) {
-        if k == Asked::Whole { super::jit::invalidate(a, e - a); vm.proc().maps.retain(|m| !(m.0 >= a && m.1 <= e)); super::child::unmap(vm, a, e - a); }
+        if k == Asked::Whole { super::jit::invalidate(a, e - a); super::child::unmap(vm, a, e - a); }
         if k == Asked::Within { vm.ext.files.fs.madvise(a, (e - a) as usize, 4); }
     }
     let l: Vec<_> = vm.proc().maps.iter().filter(|m| m.5 == realm).map(|m| (m.0, m.1, m.4)).collect();
@@ -586,8 +596,8 @@ fn go(vm: &mut Vm, budget: u32, nudged: bool) -> NRes {
                 if told.on { told.add(if n >= super::gl::FIRST { ledger::GL } else { ledger::OWN }, from); }
                 let r = match r { Some(r) => r, None => {
                     c.cpu.pc -= 4;
-                    let said = super::trap::said();
-                    if !said.is_empty() { let why = format!("{said}, in {}, called from {}", hle::name(n), locate(vm, c.cpu.x[30])); return Err(die(vm, c, &why, &Stop::Hle(n))); }
+                    let (said, at) = super::trap::said();
+                    if !said.is_empty() { let why = format!("{said}, in {}, called from {}", hle::name(n), locate(vm, c.cpu.x[30])); let t = die(vm, c, &why, &Stop::Hle(n)); crate::fall::ours(vm, at); return Err(t); }
                     let s = Stop::Fault(super::trap::address());
                     if let Some(again) = super::signal::fault(vm, c, &s) { if again { return Err(Trap::Yield); } continue; }
                     let why = format!("in {}, called from {}", hle::name(n), locate(vm, c.cpu.x[30]));
@@ -614,7 +624,7 @@ fn go(vm: &mut Vm, budget: u32, nudged: bool) -> NRes {
 }
 /// One call of the kernel
 pub(crate) fn kernel(vm: &mut Vm, c: &mut Ctx, nr: u64, a: [u64; 6]) -> NRes {
-    let r = if reach(nr, &a) { super::trap::catch(|| syscall(vm, c, nr, a)).unwrap_or_else(|| { let s = super::trap::said(); if !s.is_empty() { vm.log(6, "native", &format!("syscall {nr}: {s}")); } Ok(-14i64 as u64) }) } else { Ok(-14i64 as u64) };
+    let r = if reach(nr, &a) { super::trap::catch(|| syscall(vm, c, nr, a)).unwrap_or_else(|| { let s = super::trap::said().0; if !s.is_empty() { vm.log(6, "native", &format!("syscall {nr}: {s}")); } Ok(-14i64 as u64) }) } else { Ok(-14i64 as u64) };
     // whoever writes to a pipe that nobody reads hears that, and a program that has not said what is to be done then ends. (An app gets the error alone: it holds this signal back)
     if matches!(r, Ok(x) if x as i64 == -32) && !vm.proc().exe.is_empty() && match nr { 64 | 66 | 71 | 76 => true, 206 => a[3] & 0x4000 == 0, 211 => a[2] & 0x4000 == 0, _ => false } { super::signal::send(vm, c.tid, c.tid, 13); }
     r
@@ -650,6 +660,7 @@ fn die(vm: &mut Vm, c: &mut Ctx, why: &str, s: &Stop) -> Trap {
     vm.log(6, "native", &r);
     if vm.t().realm != 0 { return Trap::Exit(128 + signal_of(s) as i32); }
     vm.proc().fell = signal_of(s) as i32;
+    let at = upper(vm, c);
     let low = c.cpu.sp;
     if let Some(f) = c.frames.pop() {
         f.resume(&mut c.cpu);
@@ -662,7 +673,10 @@ fn die(vm: &mut Vm, c: &mut Ctx, why: &str, s: &Stop) -> Trap {
         super::jni::env_plain(vm, c);
     }
     c.pend = Pend::None;
-    Trap::New("Ljava/lang/InternalError;", format!("native code stopped: {}", r.lines().next().unwrap_or("")))
+    let words = format!("native code stopped: {}", r.lines().next().unwrap_or(""));
+    // (one of our functions may have seen the fault before it happened: `null` in hle.rs)
+    crate::fall::told(vm, &words, if why.starts_with("SIGSEGV") { "SIGSEGV" } else { match signal_of(s) { 11 => "SIGSEGV", 4 => "SIGILL", 5 => "SIGTRAP", _ => "SIGABRT" } }, at);
+    Trap::New("Ljava/lang/InternalError;", words)
 }
 /// Native code was stopped, and what it had on its stack from `low` on is gone without having been cleaned up. If the thread's own data
 /// (pthread_setspecific) still has pointers to that, the next native method follows them into whatever is there by then. That is how fbjni, which comes
@@ -692,11 +706,9 @@ pub fn locate(vm: &mut Vm, a: u64) -> String {
     }
     format!("0x{a:x}")
 }
-pub fn report(vm: &mut Vm, c: &Ctx, s: &Stop) -> String {
-    let mut o = match s { Stop::Fault(a) => format!("SIGSEGV at 0x{a:x}"), Stop::Brk(n) => format!("SIGTRAP (brk {n})"), Stop::Undef(i) => format!("SIGILL (instruction {i:08x})"), s => format!("{s:?}") };
-    o.push_str(&format!(", pc {}", locate(vm, c.cpu.pc)));
-    o.push_str(&format!("\n    lr {}", locate(vm, c.cpu.x[30])));
-    let mut fp = c.cpu.x[29];
+/// Where native code stands: the place itself, where it goes back to, and along its frames whoever has called that
+fn trail(c: &Ctx) -> Vec<u64> {
+    let (mut v, mut fp) = (vec![c.cpu.pc, c.cpu.x[30]], c.cpu.x[29]);
     let (alt, mut sp) = (c.altstack.0..c.altstack.0 + c.altstack.1, c.cpu.sp);
     for _ in 0..24 {
         // (a handler with a stack of its own: behind it goes on what the signal has interrupted)
@@ -704,9 +716,22 @@ pub fn report(vm: &mut Vm, c: &Ctx, s: &Stop) -> String {
         if fp < 4096 || fp & 7 != 0 || fp < sp || fp > sp + (1 << 20) { break; }
         let Some((ra, next)) = super::trap::catch(|| (r64(fp + 8), r64(fp))) else { break };
         if ra == 0 { break; }
-        o.push_str(&format!("\n    at {}", locate(vm, ra)));
+        v.push(ra);
         fp = next;
     }
+    v
+}
+/// The same for somebody who has nothing but the app: the upper places that lie in a library, without that of C, which most faults come by
+fn upper(vm: &mut Vm, c: &Ctx) -> String {
+    let mut l: Vec<String> = super::trap::catch(|| trail(c).into_iter().map(|a| locate(vm, a)).collect()).unwrap_or_default();
+    l.retain(|p| p.split_once('+').is_some_and(|(n, _)| n.ends_with(".so") && n != "libc.so"));
+    l.dedup();
+    l.truncate(crate::fall::UPPER);
+    l.join(" ")
+}
+pub fn report(vm: &mut Vm, c: &Ctx, s: &Stop) -> String {
+    let mut o = match s { Stop::Fault(a) => format!("SIGSEGV at 0x{a:x}"), Stop::Brk(n) => format!("SIGTRAP (brk {n})"), Stop::Undef(i) => format!("SIGILL (instruction {i:08x})"), s => format!("{s:?}") };
+    for (i, a) in trail(c).into_iter().enumerate() { o.push_str(&format!("{} {}", [", pc", "\n    lr", "\n    at"][i.min(2)], locate(vm, a))); }
     for r in 0..8 { if r % 4 == 0 { o.push_str("\n    "); } let w = locate(vm, c.cpu.x[r]); o.push_str(&format!("x{r}={:x}{} ", c.cpu.x[r], if w.starts_with("0x") { String::new() } else { format!(" ({w})") })); }
     o
 }
@@ -915,7 +940,7 @@ fn stat_out(p: u64, s: &Stat, uid: u32) {
     let b = sl(p, 128);
     b.fill(0);
     let (sec, ns) = ((s.mtime / 1000) as u64, (s.mtime % 1000) as u64 * 1_000_000);
-    w64(p, 1); w64(p + 8, s.ino); w32(p + 16, s.mode); w32(p + 20, s.nlink); w32(p + 24, uid); w32(p + 28, uid); w64(p + 48, s.size); w32(p + 56, 4096); w64(p + 64, (s.size + 511) / 512);
+    w64(p, 1); w64(p + 8, s.ino); w32(p + 16, s.mode); w32(p + 20, s.nlink); w32(p + 24, uid); w32(p + 28, uid); w64(p + 32, s.dev()); w64(p + 48, s.size); w32(p + 56, 4096); w64(p + 64, (s.size + 511) / 512);
     for k in 0..3 { w64(p + 72 + k * 16, sec); w64(p + 80 + k * 16, ns); }
 }
 fn path_at(vm: &mut Vm, dir: i32, p: u64) -> String {
@@ -926,7 +951,7 @@ fn path_at(vm: &mut Vm, dir: i32, p: u64) -> String {
 /// Is this path one of those that no storage has?
 fn made(p: &str) -> bool { ["/proc", "/sys", "/dev"].iter().any(|d| p.strip_prefix(d).is_some_and(|r| r.is_empty() || r.starts_with('/'))) }
 /// What is there. A folder is one because something lies in it; the processors after the first one look like it.
-const MADE: &[&str] = &["/dev/fd", "/dev/null", "/dev/ptmx", "/dev/random", "/dev/stderr", "/dev/stdin", "/dev/stdout", "/dev/tty", "/dev/urandom", "/dev/zero", "/proc/cpuinfo", "/proc/filesystems", "/proc/loadavg", "/proc/meminfo", "/proc/mounts", "/proc/net/arp",
+const MADE: &[&str] = &["/dev/ashmem", "/dev/fd", "/dev/null", "/dev/ptmx", "/dev/random", "/dev/stderr", "/dev/stdin", "/dev/stdout", "/dev/tty", "/dev/urandom", "/dev/zero", "/proc/cpuinfo", "/proc/filesystems", "/proc/loadavg", "/proc/meminfo", "/proc/mounts", "/proc/net/arp",
     "/proc/net/route", "/proc/net/tcp", "/proc/net/tcp6", "/proc/net/unix", "/proc/stat", "/proc/sys/kernel/pid_max", "/proc/sys/kernel/random/boot_id", "/proc/sys/kernel/random/uuid", "/proc/sys/vm/overcommit_memory", "/proc/uptime", "/proc/version",
     "/proc/self/cgroup", "/proc/self/cmdline", "/proc/self/comm", "/proc/self/exe", "/proc/self/fd", "/proc/self/io", "/proc/self/limits", "/proc/self/maps", "/proc/self/mountinfo", "/proc/self/mounts", "/proc/self/oom_score_adj", "/proc/self/smaps", "/proc/self/stat", "/proc/self/statm", "/proc/self/status", "/proc/self/task",
     "/sys/devices/system/cpu/online", "/sys/devices/system/cpu/possible", "/sys/devices/system/cpu/present", "/sys/devices/system/cpu/cpu0/cpufreq/cpuinfo_max_freq", "/sys/devices/system/cpu/cpu0/cpufreq/cpuinfo_min_freq",
@@ -945,7 +970,7 @@ fn folder(vm: &mut Vm, p: &str) -> Option<Vec<String>> {
     for n in MADE.iter().filter_map(|m| m.strip_prefix(&*q)?.strip_prefix('/')?.split('/').next()) { if !v.iter().any(|x| x == n) { v.push(n.into()); } }
     if v.is_empty() { return None; }
     match p {
-        "/dev" => v.push("pts".into()),
+        "/dev" => v.extend(["pts".into(), ASHMEM[5..].into()]),
         "/proc" => v.push(super::child::me(vm).to_string()),
         CPUS => v.extend((1..crate::fw::os::cores(vm)).map(|i| format!("cpu{i}"))),
         // (a thread has no threads)
@@ -997,8 +1022,6 @@ pub fn proc_link(vm: &mut Vm, p: &str) -> Option<String> {
     let s = vm.ext.files.fstat(numbered(&p)?).ok()?;
     Some(match s.mode & 0o170000 { 0o010000 => format!("pipe:[{}]", s.ino), 0o140000 => format!("socket:[{}]", s.ino), _ => "anon_inode:[eventpoll]".into() })
 }
-/// The open file that this is a link to
-fn numbered(p: &str) -> Option<i32> { p.strip_prefix("/proc/self/fd/")?.parse().ok() }
 /// The file of the program that runs here. The one of apps is there once somebody asks for it, also without native code
 fn running(vm: &mut Vm) -> String { let e = proc_link(vm, "/proc/self/exe").unwrap(); if e == hle::APP { vm.ext.files.synth.entry(e.clone()).or_insert_with(|| std::rc::Rc::new(exe(&[]))); } e }
 /// `stat` that also knows the generated files.
@@ -1089,11 +1112,51 @@ fn proc_file(vm: &mut Vm, p: &str) -> Option<Vec<u8>> {
         "/proc/sys/vm/overcommit_memory" => b"1\n".to_vec(),
         // apps take a number for themselves from it
         "/proc/sys/kernel/random/uuid" => { let mut b = [0u8; 16]; vm.host.random(&mut b); b[6] = b[6] & 15 | 0x40; b[8] = b[8] & 63 | 0x80; let h: String = b.iter().map(|x| format!("{x:02x}")).collect(); format!("{}-{}-{}-{}-{}\n", &h[..8], &h[8..12], &h[12..16], &h[16..20], &h[20..]).into_bytes() }
-        "/proc/sys/kernel/random/boot_id" => b"2f6a1c52-7a0c-4c1c-9d6a-3f1f6d1b9a11\n".to_vec(),
+        "/proc/sys/kernel/random/boot_id" => format!("{}\n", &ASHMEM["/dev/ashmem".len()..]).into_bytes(),
         "/proc/sys/kernel/pid_max" => b"4194304\n".to_vec(),
         "/sys/devices/system/cpu/possible" | "/sys/devices/system/cpu/present" | "/sys/devices/system/cpu/online" => format!("0-{}\n", crate::fw::os::cores(vm) - 1).into_bytes(),
         p if p.starts_with(CPUS) && MADE.contains(&&*first(vm, p)) => if p.ends_with("min_freq") { b"300000\n".to_vec() } else { b"1800000\n".to_vec() },
         _ => return None,
+    })
+}
+/// fcntl(2), but for the question whose lock it is. A command that no kernel has is an error: there are libraries that find out with one what is open there.
+pub fn fcntl(vm: &mut Vm, fd: i32, cmd: i32, arg: u64) -> Result<u64, i32> {
+    let f = vm.ext.files.get(fd)?;
+    match cmd {
+        0 | 1030 => if arg as u32 >= 1 << 15 { Err(22) } else { Ok(vm.ext.files.add_from(f, arg as u32 as usize) as u64) },
+        1 => { let p = vm.proc(); Ok((p.exe.is_empty() || p.ends.contains(&fd)) as u64) }
+        3 => Ok(f.borrow().flags as u64),
+        4 => { let mut g = f.borrow_mut(); g.flags = g.flags & !0xc00 | arg as i32 & 0xc00; Ok(0) }
+        // how much fits into a pipe
+        1031 | 1032 => match &f.borrow().kind { FKind::Chan(None, _) | FKind::Chan(_, None) => Ok(if cmd == 1031 { (arg as u32).clamp(4096, 1 << 20).next_power_of_two() as u64 } else { 1 << 16 }), _ => Err(9) },
+        1033 => vm.ext.files.seals(fd, Some(arg as u32)).map(|_| 0),
+        1034 => vm.ext.files.seals(fd, None).map(u64::from),
+        // locks, who hears by a signal that something has come, what is said about it for later: there is nobody whom it would matter to
+        2 | 6..=11 | 15 | 16 | 37 | 38 | 1024..=1026 | 1035..=1038 => Ok(0),
+        _ => Err(22),
+    }
+}
+/// Does this ask a call that makes something for flags that no kernel has? Some libraries find out that way whether there is such a call, and take it that something is open if they hear no error.
+fn odd(nr: u64, a: &[u64; 6]) -> bool {
+    let (x, known) = match nr { 19 => (a[1], 0x80801), 20 => (a[0], 0x80000), 24 => (a[2], 0x80000), 26 => (a[0], 0x80800), 59 => (a[1], 0x90800), 85 => (a[1], 0x80800), 198 | 199 => (a[1], 0x8080f), 242 => (a[3], 0x80800), _ => (a[2], 3) };
+    x as u32 & !known != 0
+}
+/// What /dev/ashmem does (linux/ashmem.h)
+fn ashmem(vm: &mut Vm, m: &crate::vfs::Mem, cmd: u64, a: u64) -> Result<u64, i32> {
+    let fs = &mut vm.ext.files.fs;
+    Ok(match cmd as u32 {
+        // its name and its size, until somebody has mapped it
+        0x4100_7701 | 0x4008_7703 if m.mapped.get() => return Err(22),
+        0x4100_7701 => { m.rename(&unsafe { cstr(a) }); 0 }
+        0x4008_7703 => { fs.truncate(m.h, a)?; 0 }
+        0x8100_7702 => { let n = m.name.borrow(); let n = if n.is_empty() { "dev/ashmem" } else { &n }; let b = sl(a, n.len() as u64 + 1); b[..n.len()].copy_from_slice(n.as_bytes()); b[n.len()] = 0; 0 }
+        0x7704 => fs.fstat(m.h)?.size,
+        0x4008_7705 => { m.protect(a as i32)?; 0 }
+        0x7706 => m.prot.get() as u64,
+        // a part that may be thrown away, or not any more, and whether that has happened: nothing is thrown away here
+        0x4008_7707 | 0x4008_7708 | 0x7709 => if m.mapped.get() { (cmd == 0x7709) as u64 } else { return Err(22) },
+        0x770a => return Err(1),
+        _ => return Err(25),
     })
 }
 pub fn open_path(vm: &mut Vm, path: &str, flags: i32, mode: u32) -> Result<i32, i32> {
@@ -1110,6 +1173,8 @@ fn open_at(vm: &mut Vm, path: &str, flags: i32, mode: u32) -> Result<i32, i32> {
         if let Some(f) = numbered(path) { let f = vm.ext.files.get(f).map_err(|_| 2)?; return Ok(vm.ext.files.add_fd(f)); }
         if path == "/proc/self/exe" { let e = running(vm); return vm.ext.files.open(&e, flags, mode); }
         if folder(vm, path).is_some() { return if flags & 3 != 0 { Err(21) } else { Ok(vm.ext.files.add(OpenFile { kind: FKind::Dir, pos: 0, flags, path: path.into() })) }; }
+        // (since Android 10: those who ask the library do not notice)
+        if path == "/dev/ashmem" && vm.ext.fw.target > 28 { return Err(13); }
         if path.starts_with("/dev/") { return vm.ext.files.open(path, flags, mode); }
         return match proc_file(vm, path) { Some(b) => Ok(vm.ext.files.add(OpenFile { kind: FKind::Bytes(std::rc::Rc::new(b)), pos: 0, flags, path: path.into() })), None => Err(2) };
     }
@@ -1163,7 +1228,7 @@ pub fn epoll_ctl(vm: &mut Vm, ep: i32, op: u64, fd: i32, ev: u32, data: u64) -> 
     // two that watch each other would ask each other without an end
     fn leads(f: &crate::vfs::Fd, to: &crate::vfs::Fd, depth: u32) -> bool { std::rc::Rc::ptr_eq(f, to) || depth > 5 || match &f.borrow().kind { FKind::Epoll(l) => l.iter().any(|w| w.of.upgrade().is_some_and(|f| leads(&f, to, depth + 1))), _ => false } }
     if op == 1 && leads(&f, &e, 0) { return Err(40); }
-    if matches!(f.borrow().kind, FKind::File(_) | FKind::Dir | FKind::Bytes(_)) { return Err(1); }
+    if matches!(f.borrow().kind, FKind::File(_) | FKind::Dir | FKind::Bytes(_) | FKind::Mem(_)) { return Err(1); }
     let of = std::rc::Rc::downgrade(&f);
     let mut e = e.borrow_mut();
     let l = if let FKind::Epoll(l) = &mut e.kind { l } else { return Err(22) };
@@ -1281,7 +1346,7 @@ fn syscall(vm: &mut Vm, c: &mut Ctx, nr: u64, mut a: [u64; 6]) -> NRes {
         276 if a[4] & !1 != 0 => -22,
         276 if a[4] & 1 != 0 && { let q = path_at(vm, a[2] as i32, a[3]); stat_path(vm, &q, false).is_ok() } => -17,
         38 | 276 => { let (p, q) = (path_at(vm, fd, a[1]), path_at(vm, a[2] as i32, a[3])); e(soon!(vm.ext.files.fs.rename(&p, &q)).map(|_| 0)) }
-        46 => { let f = match vm.ext.files.get(fd) { Ok(f) => f, Err(x) => ok!(-x) }; let k = if let FKind::File(h) = f.borrow().kind { Some(h) } else { None }; match k { Some(h) => e(vm.ext.files.fs.truncate(h, a[1]).map(|_| 0)), None => -22 } }
+        46 => e(vm.ext.files.truncate(fd, a[1]).map(|_| 0)),
         // to make a hole in it or to take a part out: whoever asks writes zeros himself then
         47 if a[1] & !1 != 0 => -95,
         // with room behind the end of the file, which keeps its length
@@ -1320,13 +1385,18 @@ fn syscall(vm: &mut Vm, c: &mut Ctx, nr: u64, mut a: [u64; 6]) -> NRes {
         }
         43 | 44 => { let b = sl(a[1], 120); b.fill(0); let (fr, to) = vm.ext.files.fs.space(); w64(a[1], 0xef53); w64(a[1] + 8, 4096); w64(a[1] + 16, to / 4096); w64(a[1] + 24, fr / 4096); w64(a[1] + 32, fr / 4096); w64(a[1] + 40, 1 << 20); w64(a[1] + 48, 1 << 19); w64(a[1] + 64, 255); w64(a[1] + 72, 4096); 0 }
         23 => { let f = vm.ext.files.get(fd); rr!(f.map(|f| vm.ext.files.add_fd(f))) }
+        19 | 20 | 24 | 26 | 59 | 85 | 198 | 199 | 242 | 278 if odd(nr, &a) => -22,
         24 => { let f = match vm.ext.files.get(fd) { Ok(f) => f, Err(x) => ok!(-x) }; let n = a[1] as u32 as usize; if n >= 32768 { ok!(-9) } if a[1] as i32 == fd { ok!(-22) } put(vm, f, n); n as i64 }
-        25 => { let f = match vm.ext.files.get(fd) { Ok(f) => f, Err(x) => ok!(-x) }; match a[1] { 0 | 1030 => if a[2] as u32 >= 1 << 15 { -22 } else { vm.ext.files.add_from(f, a[2] as u32 as usize) as i64 }, 1 => { let p = vm.proc(); (p.exe.is_empty() || p.ends.contains(&fd)) as i64 } 2 => 0, 3 => f.borrow().flags as i64, 4 => { let mut g = f.borrow_mut(); g.flags = g.flags & !0xc00 | a[2] as i32 & 0xc00; 0 } /* who is in the way of this lock? there is no other process */ 5 | 36 => { unsafe { *(a[2] as usize as *mut u16) = 2; } 0 } _ => 0 } }
+        // who is in the way of this lock? there is no other process
+        25 if matches!(a[1], 5 | 36) && vm.ext.files.get(fd).is_ok() => { unsafe { *(a[2] as usize as *mut u16) = 2; } 0 }
+        25 => e(fcntl(vm, fd, a[1] as i32, a[2])),
+        29 if a[1] >> 8 & 255 == 0x77 && vm.ext.files.ashmem(fd).is_some() => { let m = vm.ext.files.ashmem(fd).unwrap(); e(ashmem(vm, &m, a[1], a[2])) }
         29 if crate::vfs::pty_of(&vm.ext.files, fd).is_some_and(|_| a[1] != 0x5421) => crate::vfs::pty_of(&vm.ext.files, fd).unwrap().borrow().tty().map_or(-25, |t| t.ioctl(a[1], a[2])),
         29 => match a[1] { 0x5421 => { let on = r32(a[2]) != 0; if let Ok(f) = vm.ext.files.get(fd) { let mut g = f.borrow_mut(); if on { g.flags |= O_NONBLOCK } else { g.flags &= !O_NONBLOCK } } 0 } 0x541b => match crate::natives::io::avail(vm, fd) { Ok(n) => { w32(a[2], n); 0 } Err(e) => -(e as i64) }, _ => -25 },
         59 => { let q = std::rc::Rc::new(std::cell::RefCell::new(std::collections::VecDeque::new())); let fl = a[1] as i32; let r = vm.ext.files.add(OpenFile { kind: FKind::Chan(Some(q.clone()), None), pos: 0, flags: fl, path: String::new() }); let w = vm.ext.files.add(OpenFile { kind: FKind::Chan(None, Some(q)), pos: 0, flags: fl | 1, path: String::new() }); w32(a[0], r as u32); w32(a[0] + 4, w as u32); 0 }
         199 => { let mk = || std::rc::Rc::new(std::cell::RefCell::new(std::collections::VecDeque::new())); let (p, q) = (mk(), mk()); let fl = a[1] as i32 & O_NONBLOCK | 2; let x = vm.ext.files.add(OpenFile { kind: FKind::Chan(Some(p.clone()), Some(q.clone())), pos: 0, flags: fl, path: String::new() }); let y = vm.ext.files.add(OpenFile { kind: FKind::Chan(Some(q), Some(p)), pos: 0, flags: fl, path: String::new() }); w32(a[3], x as u32); w32(a[3] + 4, y as u32); 0 }
-        19 => vm.ext.files.add(OpenFile { kind: FKind::Event(a[0]), pos: 0, flags: a[1] as i32, path: String::new() }) as i64,
+        // (a semaphore has the lowest bit)
+        19 => vm.ext.files.add(OpenFile { kind: FKind::Event(a[0] as u32 as u64), pos: 0, flags: a[1] as i32 | 2, path: String::new() }) as i64,
         20 => vm.ext.files.add(OpenFile { kind: FKind::Epoll(vec![]), pos: 0, flags: 0, path: String::new() }) as i64,
         21 => { let (ev, d) = if a[1] == 2 { (0, 0) } else { (r32(a[3]), r64(a[3] + 8)) }; if vm.trace & T_SVC != 0 { vm.log(3, "epoll", &format!("{} {fd}: {} for {ev:x}", ["", "add", "del", "mod"][a[1] as usize & 3], a[2] as i32)); } rr!(epoll_ctl(vm, fd, a[1], a[2] as i32, ev, d).map(|_| 0)) }
         22 => {
@@ -1378,7 +1448,7 @@ fn syscall(vm: &mut Vm, c: &mut Ctx, nr: u64, mut a: [u64; 6]) -> NRes {
             }
             match mmap(vm, a[0], a[1], a[2] as i32, a[3] as i32, a[4] as i32, a[5]) { Ok(p) => { if short { vm.proc().short.insert(p); } if vm.t().realm != 0 { asked(vm, p, a[1], a[3], c.cpu.x[30]); } p as i64 } Err(x) => -(x as i64) }
         }
-        215 => { if a[1] == GUARD && vm.proc().short.remove(&a[0]) { a[1] = 32 << 10; } if vm.t().realm != 0 { given(vm, a[0], a[1]); } super::jit::invalidate(a[0], a[1]); let p = vm.proc(); p.maps.retain(|m| !(m.0 >= a[0] && m.1 <= a[0] + a[1])); super::child::unmap(vm, a[0], a[1]); 0 }
+        215 => { if a[1] == GUARD && vm.proc().short.remove(&a[0]) { a[1] = 32 << 10; } if vm.t().realm != 0 { given(vm, a[0], a[1]); } super::jit::invalidate(a[0], a[1]); super::child::unmap(vm, a[0], a[1]); 0 }
         226 => { super::jit::invalidate(a[0], a[1]); super::child::protect(vm, a[0], a[1], if a[2] & 4 != 0 { a[2] as i32 & !4 | 1 } else { a[2] as i32 }); 0 }
         // a program notes what it has where: a new piece with what was in the old one
         216 if !vm.proc().exe.is_empty() => {
@@ -1389,11 +1459,11 @@ fn syscall(vm: &mut Vm, c: &mut Ctx, nr: u64, mut a: [u64; 6]) -> NRes {
             match mmap(vm, a[4], a[2], 3, if a[3] & 2 != 0 { 0x32 } else { 0x22 }, -1, 0) { Ok(p) => { sl(p, a[1].min(a[2])).copy_from_slice(sl(a[0], a[1].min(a[2]))); super::child::unmap(vm, a[0], a[1]); p as i64 } Err(x) => -(x as i64) }
         }
         216 if a[3] & 2 != 0 => match { super::jit::invalidate(a[0], a[1]); super::jit::invalidate(a[4], a[2]); vm.ext.files.fs.move_to(a[0], a[1] as usize, a[2] as usize, a[4]) } {
-            Ok(p) => p as i64,
-            Err(38) => match mmap(vm, a[4], a[2], 3, 0x32, -1, 0) { Ok(p) => { let n = a[1].min(a[2]); unsafe { std::ptr::copy_nonoverlapping(a[0] as usize as *const u8, p as usize as *mut u8, n as usize); } vm.ext.files.fs.munmap(a[0], a[1] as usize); p as i64 } Err(x) => -(x as i64) },
+            Ok(p) => { moved(&mut vm.proc().maps, a[0], a[1], p, a[2]); p as i64 }
+            Err(38) => match mmap(vm, a[4], a[2], 3, 0x32, -1, 0) { Ok(p) => { let n = a[1].min(a[2]); unsafe { std::ptr::copy_nonoverlapping(a[0] as usize as *const u8, p as usize as *mut u8, n as usize); } super::child::unmap(vm, a[0], a[1]); p as i64 } Err(x) => -(x as i64) },
             Err(x) => -(x as i64),
         },
-        216 => match { super::jit::invalidate(a[0], a[1]); vm.ext.files.fs.mremap(a[0], a[1] as usize, a[2] as usize, a[3] as i32) } { Ok(p) => p as i64, Err(x) => -(x as i64) },
+        216 => match { super::jit::invalidate(a[0], a[1]); vm.ext.files.fs.mremap(a[0], a[1] as usize, a[2] as usize, a[3] as i32) } { Ok(p) => { moved(&mut vm.proc().maps, a[0], a[1], p, a[2]); p as i64 } Err(x) => -(x as i64) },
         233 => { if a[2] == 4 { super::jit::invalidate(a[0], a[1]); } vm.ext.files.fs.madvise(a[0], a[1] as usize, a[2] as i32); 0 }
         227 => { vm.ext.files.fs.msync(a[0], a[1] as usize); 0 }
         82 | 83 => match crate::fw::proxy::sync(vm, fd, c.pend == Pend::None) { Ok(Some(_)) => 0, Ok(None) => return block_fd(vm, c, u64::MAX, &[fd]), Err(x) => -(x as i64) },
@@ -1434,7 +1504,7 @@ fn syscall(vm: &mut Vm, c: &mut Ctx, nr: u64, mut a: [u64; 6]) -> NRes {
             if super::child::lone(vm) || nr == 94 && super::child::others(vm) { return super::child::exit(vm, c, Some(a[0] as i32 & 255)); }
             // (the first thread of a program has ended with pthread_exit: the program goes on until the last one has)
             if nr == 93 && c.tid == vm.main_tid && !vm.proc().exe.is_empty() { vm.t().wake_at = vm.host.now() + 20_000_000; return Err(Trap::Block(Wait::Sleep)); }
-            if nr == 94 { vm.log(6, "native", &format!("exit_group({}) from {}", a[0], "native code")); let r = report(vm, c, &Stop::Svc); vm.log(6, "native", &r); if a[0] as i32 != 0 && vm.t().realm == 0 { vm.ext.fw.cmds.push(format!("crash it closed itself, code {}", a[0] as i32)); } return Err(Trap::Exit(a[0] as i32)); }
+            if nr == 94 { vm.log(6, "native", &format!("exit_group({}) from {}", a[0], "native code")); let r = report(vm, c, &Stop::Svc); vm.log(6, "native", &r); if a[0] as i32 != 0 && vm.t().realm == 0 { let at = upper(vm, c); crate::fall::closed(vm, a[0] as i32, at); vm.ext.fw.cmds.push(format!("crash it closed itself, code {}", a[0] as i32)); } return Err(Trap::Exit(a[0] as i32)); }
             // (whoever waits for its end looks at once at what it has written)
             if !c.late.is_empty() { super::jni::settle(vm, c); }
             if c.clear_tid != 0 { let p = c.clear_tid; w32(p, 0); wake_futex(vm, p, 1); }
@@ -1483,7 +1553,7 @@ fn syscall(vm: &mut Vm, c: &mut Ctx, nr: u64, mut a: [u64; 6]) -> NRes {
         179 => { sl(a[0], 112).fill(0); w64(a[0], vm.host.now() / 1_000_000_000); let t = vm.ext.fw.ram_mb as u64 * (1 << 20); w64(a[0] + 32, t); w64(a[0] + 40, t / 2); unsafe { *((a[0] + 80) as usize as *mut u16) = 100; } w32(a[0] + 104, 1); 0 }
         214 => 0,
         278 => { vm.host.random(sl(a[0], a[1])); a[1] as i64 }
-        279 => { let n: String = unsafe { cstr(a[0]) }.chars().take(40).map(|c| if c.is_ascii_alphanumeric() || matches!(c, '-' | '.') { c } else { '_' }).collect(); vm.proc().epoch += 1; let k = vm.proc().epoch; let p = format!("/data/local/tmp/.memfd-{n}-{k}"); let r = vm.ext.files.open(&p, 0o102, 0o600); let _ = vm.ext.files.fs.remove(&p, Some(false)); rr!(r) }
+        279 => { let r = vm.ext.files.memfd(&unsafe { cstr(a[0]) }, a[1] as u32); rr!(r) }
         270 => { let mut n = 0u64; let (mut li, mut ri) = (0, 0); let (mut lo, mut ro) = (0u64, 0u64); while li < a[2] && ri < a[4] { let (lp, ll) = (r64(a[1] + li * 16), r64(a[1] + li * 16 + 8)); let (rp, rl) = (r64(a[3] + ri * 16), r64(a[3] + ri * 16 + 8)); let k = (ll - lo).min(rl - ro); if k > 0 { if !vm.ext.files.fs.mapped(rp + ro, k as usize) { if n == 0 { ok!(-14) } break; } unsafe { std::ptr::copy(rp.wrapping_add(ro) as usize as *const u8, (lp + lo) as usize as *mut u8, k as usize); } } lo += k; ro += k; n += k; if lo == ll { li += 1; lo = 0; } if ro == rl { ri += 1; ro = 0; } } n as i64 }
         90 => { if a[1] != 0 { sl(a[1], 24).fill(0); } 0 }
         117 => 0,

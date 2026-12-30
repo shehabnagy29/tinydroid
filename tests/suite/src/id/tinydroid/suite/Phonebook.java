@@ -84,9 +84,9 @@ class Phonebook {
         });
         s.test("a key that comes before the page", () -> {
             until(s, () -> s.hasWindowFocus() && Touch.windows().size() == 1); Screen.now = null; Screen.keys = 0;
-            java.lang.reflect.Method m = Class.forName("tinydroid.Wm").getDeclaredMethod("input", int.class, float.class, float.class, long.class, long.class, int.class, int.class); m.setAccessible(true);
+            java.lang.reflect.Method m = Class.forName("tinydroid.Wm").getDeclaredMethod("input", int.class, float.class, float.class, long.class, int.class, int.class); m.setAccessible(true);
             // back, before the page that somebody has asked for is there: it waits for that and does not touch the one below
-            s.runOnUiThread(() -> { s.startActivity(new Intent(s, Screen.class)); for (int a = 0; a < 2; a++) try { long t = System.nanoTime(); m.invoke(null, a, 0f, 0f, t, t, 4, 0); } catch (ReflectiveOperationException e) { android.util.Log.e("Suite", "key", e); } });
+            s.runOnUiThread(() -> { s.startActivity(new Intent(s, Screen.class)); for (int a = 0; a < 2; a++) try { m.invoke(null, a, 0f, 0f, System.nanoTime(), 4, 0); } catch (ReflectiveOperationException e) { android.util.Log.e("Suite", "key", e); } });
             until(s, () -> Screen.now != null && Screen.now.isDestroyed()); eq(Screen.keys, 1); eq(s.isFinishing(), false); until(s, () -> s.hasWindowFocus());
         });
         s.test("a part of a picture", () -> {

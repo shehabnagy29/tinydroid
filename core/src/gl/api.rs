@@ -152,7 +152,8 @@ pub fn tex_sub(c: &mut Context, target: u32, level: i32, at: [i32; 3], size: [i3
     let s = c.unpack;
     let src = unpacked(c, p);
     let (t, face) = match texture(c, target) { Some(t) => t, None => return };
-    if at == [0; 3] { if let Some(o) = t.level(level.max(0) as usize, face) {
+    // (what belongs to an image is written where it is)
+    if at == [0; 3] && t.img.is_none() { if let Some(o) = t.level(level.max(0) as usize, face) {
         let z = size.map(|v| v.max(0) as usize);
         if z == [o.w, o.h, o.d] { if let Some(l) = borrow(o.f, q, z, &s, src) { t.set(level.max(0) as usize, face, Some(l)); auto(c, target, level); return; } }
     } }
@@ -586,7 +587,7 @@ pub static API: &[(&str, Fun)] = &[
     ("glMultiDrawArraysEXT", |c, a| { for k in 0..a.n(3).max(0) as usize { draw(c, a.u(0), Source::Arrays(r32(a.p(1), k) as i32), r32(a.p(2), k) as i32, 1, 0, 0); } 0 }), ("glMultiDrawElementsEXT", |c, a| { for k in 0..a.n(4).max(0) as usize { draw(c, a.u(0), Source::Elements(a.u(2), r64(a.p(3), k)), r32(a.p(1), k) as i32, 1, 0, 0); } 0 }),
     // textures
     ("glActiveTexture", |c, a| { let k = a.u(0).wrapping_sub(0x84c0) as usize; if k >= UNITS { return c.fail(INVALID_ENUM); } c.unit = k; 0 }), ("glGenTextures", |c, a| { for k in 0..a.n(0).max(0) as usize { let n = c.s().name(); w32(a.p(1), k, n); } 0 }), ("glIsTexture", |c, a| (a.u(0) != 0 && c.s().tex.contains_key(&a.u(0))) as u64),
-    ("glBindTexture", |c, a| { let k = match kind_of(a.u(0)) { Some((k, _)) => k, None => return c.fail(INVALID_ENUM) }; let n = a.u(1); let u = c.unit; if c.units[u][k] != n { c.units[u][k] = n; c.dirty = true; } if n > c.s().last && n < 1 << 31 { c.s().last = n; } if n != 0 { let n = c.known(n, k); let t = c.s().tex.get_mut(&n).unwrap(); let d = [Dim::D2, Dim::Cube, Dim::D3, Dim::Array, Dim::Ext][k]; if t.dim != d { if t.used { return c.fail(INVALID_OPERATION); } *t = Texture::new(d); } } 0 }),
+    ("glBindTexture", |c, a| { let k = match kind_of(a.u(0)) { Some((k, _)) => k, None => return c.fail(INVALID_ENUM) }; let n = a.u(1); let u = c.unit; if c.units[u][k] != n { c.units[u][k] = n; c.dirty = true; } if n > c.s().last && n < 1 << 31 { c.s().last = n; } if n != 0 { let n = c.known(n, k); let t = c.s().tex.get_mut(&n).unwrap(); let d = [Dim::D2, Dim::Cube, Dim::D3, Dim::Array, Dim::Ext][k]; if t.dim != d { if t.used { return c.fail(INVALID_OPERATION); } *t = Texture::new(d); } /* from here on it shows what others have done to it */ if t.img.is_some() { c.dirty = true; } } 0 }),
     ("glDeleteTextures", |c, a| { for n in names(a.p(1), a.n(0)) { if n == 0 { continue; } if c.being(n) { c.flush(); } c.s().tex.remove(&n); for u in c.units.iter_mut() { for t in u { if *t == n { *t = 0; } } } } c.dirty = true; 0 }),
     ("glTexImage2D", |c, a| { tex_image(c, a.u(0), a.n(1), a.u(2), [a.n(3), a.n(4), 1], a.u(6), a.u(7), a.p(8)); 0 }), ("glTexImage3D", |c, a| { tex_image(c, a.u(0), a.n(1), a.u(2), [a.n(3), a.n(4), a.n(5)], a.u(7), a.u(8), a.p(9)); 0 }),
     ("glTexSubImage2D", |c, a| { tex_sub(c, a.u(0), a.n(1), [a.n(2), a.n(3), 0], [a.n(4), a.n(5), 1], a.u(6), a.u(7), a.p(8)); 0 }), ("glTexSubImage3D", |c, a| { tex_sub(c, a.u(0), a.n(1), [a.n(2), a.n(3), a.n(4)], [a.n(5), a.n(6), a.n(7)], a.u(8), a.u(9), a.p(10)); 0 }),

@@ -52,7 +52,7 @@ class Platform {
             java.util.List<android.content.pm.ResolveInfo> l = s.getPackageManager().queryIntentActivities(web, android.content.pm.PackageManager.GET_RESOLVED_FILTER | android.content.pm.PackageManager.MATCH_ALL); eq(l.size(), 1);
             eq(l.get(0).filter.hasAction("android.intent.action.VIEW") && l.get(0).filter.hasCategory("android.intent.category.BROWSABLE") && l.get(0).filter.hasDataScheme("https") && l.get(0).filter.hasDataScheme("http") && l.get(0).filter.countDataAuthorities() == 0, true);
             eq(s.getPackageManager().getPackageInfo(l.get(0).activityInfo.packageName, android.content.pm.PackageManager.GET_SIGNATURES).signatures.length, 1);
-            eq(p.activities[0].name, Suite.class.getName()); eq(p.activities.length, 29); eq(Arrays.asList(p.requestedPermissions).contains("android.permission.INTERNET"), true);
+            eq(p.activities[0].name, Suite.class.getName()); eq(p.activities.length, 30); eq(Arrays.asList(p.requestedPermissions).contains("android.permission.INTERNET"), true);
         });
         s.test("names of resources, and the number of the device", () -> {
             android.content.res.Resources r = s.getResources(); String p = s.getPackageName(); int k = R.drawable.mark;
@@ -213,6 +213,11 @@ class Platform {
             BufferedReader q = new BufferedReader(new InputStreamReader(new ByteArrayInputStream(odd), "UTF-8")); eq(q.readLine(), "a\ufffdb\ufffdc\ufffd\ufffdd\ufffd"); eq(new String(odd, "UTF-8"), "a\ufffdb\ufffdc\ufffd\ufffdd\ufffd");
             try { java.nio.charset.StandardCharsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(odd)); eq("no error", ""); } catch (java.nio.charset.MalformedInputException e) { eq(e.getInputLength(), 1); } eq(java.nio.charset.Charset.availableCharsets().containsKey("windows-1251"), true);
         });
+        // a phone asks ICU, to which capitals, "-" and "_" are all the same in such a name
+        s.test("encodings whose names are written in another way", () -> {
+            for (String[] x : new String[][] { { "EUC_JP", "EUC-JP" }, { "SHIFT-JIS", "Shift_JIS" }, { "windows1251", "windows-1251" }, { "koi8_r", "KOI8-R" }, { "iso8859-15", "ISO-8859-15" }, { "UTF_8", "UTF-8" } }) eq(java.nio.charset.Charset.forName(x[0]).name(), x[1]);
+            eq(new String(new byte[] { (byte) 0xa4, (byte) 0xa2 }, "EUC_JP"), "\u3042"); eq(java.nio.charset.Charset.isSupported("EUC_JPN"), false);
+        });
         s.test("an open file by its number", () -> {
             File f = new File(s.getCacheDir(), "number.txt"); Files.write(f.toPath(), "notes".getBytes());
             try (android.os.ParcelFileDescriptor d = android.os.ParcelFileDescriptor.open(f, android.os.ParcelFileDescriptor.MODE_READ_ONLY)) {
@@ -224,6 +229,8 @@ class Platform {
             eq(new String(Files.readAllBytes(Paths.get("/proc/mounts"))).contains(" /storage/emulated "), true); eq(new String(Files.readAllBytes(Paths.get("/proc/self/mountinfo"))).contains(" /data "), true);
             // what is a link says so; the program is one too, and Dart copies garbage when it is not
             eq(Class.forName("android.os.SELinux").getMethod("getContext").invoke(null).toString().startsWith("u:r:untrusted_app:s0:c"), true);
+            // the core library asks for which version of Android the app was made
+            Class<?> r = Class.forName("dalvik.system.VMRuntime"); eq(r.getMethod("getTargetSdkVersion").invoke(r.getMethod("getRuntime").invoke(null)), s.getApplicationInfo().targetSdkVersion);
             eq((Os.lstat("/proc/self/exe").st_mode & OsConstants.S_IFMT) == OsConstants.S_IFLNK, true); eq(Os.readlink("/proc/self/exe"), "/system/bin/app_process64"); eq(Files.isSymbolicLink(java.nio.file.Paths.get("/proc/self/exe")), true); eq(new File("/proc/self/exe").exists(), true);
             eq(Os.sysconf(OsConstants._SC_PAGESIZE), 4096L); eq(Os.sysconf(OsConstants._SC_CLK_TCK), 100L); eq(Os.sysconf(OsConstants._SC_NPROCESSORS_CONF), (long) Runtime.getRuntime().availableProcessors());
         });

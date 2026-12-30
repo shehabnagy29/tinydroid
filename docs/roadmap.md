@@ -33,7 +33,7 @@ Nothing here has a date.
 | Dark colours by force (`forceDarkAllowed`) | `core/src/fw/view.rs` |
 | "Always" in the question which app opens something | `java/tinydroid/Atm.java` |
 | `window.opener` in a WebView, and input inside frames from other sites | `java/tinydroid/WebPage.java`, `host/src/web.rs` |
-| A window on Linux, instead of a page in the browser | `host/src/unix/` |
+| Input methods (Chinese, Japanese, Korean) in the window on Linux, and pictures of games that go from the graphics card straight into it | `host/src/unix/window.rs` |
 | Computers with an ARM64 processor. The program has not been tried there, and it would interpret everything, although the code of apps could run as it is | `core/src/a64/` |
 | A system image that is built from the sources of AOSP ([why](building.md#licences)) | `tools/mkimage.py` |
 
@@ -51,7 +51,7 @@ Nothing here has a date.
 - When regions of the Java heap are emptied, the search for references opens every packed page. Marking does without that already (`core/src/moves.rs`, `visits.rs`).
 - Photos from WebP files stay in memory, because decoding one again takes too long for a frame, 40 ms for a large one. Those from JPEG files give their pixels back (`core/src/gfx/image.rs`, `paint.rs`).
 - The tables about classes at the first start of a large app, before it is known which ones are used (`core/src/near.rs`).
-- Late pictures in heavy apps, in general: `tests/smooth.sh`, and `tools/dev/late.py`.
+- Late pictures in heavy apps, in general: `tests/perf/smooth.sh`, and `tools/dev/late.py`.
 
 ## Android's compatibility tests
 

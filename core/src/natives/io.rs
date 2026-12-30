@@ -55,24 +55,29 @@ fn no(vm: &mut Vm, f: &str, e: i32) -> NRes { if f.is_empty() && e == EAGAIN { O
 macro_rules! sys { ($vm:expr, $n:expr, $e:expr) => { match $e { Ok(v) => v, Err(e) => return errno($vm, $n, e) } } }
 
 pub fn fd_int(vm: &Vm, o: Ref) -> i32 { if o == 0 { -1 } else { let c = vm.heap.class_of(o); vm.heap.r32(o, vm.field_off(c, "descriptor")) as i32 } }
-/// Memory with a file descriptor: a file without a name
-pub fn memory(vm: &mut Vm) -> Result<i32, i32> {
-    let id = vm.next_seq;
-    vm.next_seq += 1;
-    let p = format!("/data/local/tmp/.memfd{id}");
-    let _ = vm.ext.files.fs.mkdir("/data/local/tmp");
-    let fd = vm.ext.files.open(&p, 2 | O_CREAT, 0o600)?;
-    let _ = vm.ext.files.fs.remove(&p, None);
-    Ok(fd)
+/// A file without a name, for what has to lie in one for a moment
+pub fn memory(vm: &mut Vm) -> Result<i32, i32> { let h = vm.ext.files.nameless()?; Ok(vm.ext.files.add(OpenFile { kind: FKind::File(h), pos: 0, flags: 2, path: "/memfd:tinydroid (deleted)".into() })) }
+/// Shared memory as the libraries of the system make it, from /dev/ashmem
+pub fn shared(vm: &mut Vm, name: &str, size: u64) -> Result<i32, i32> {
+    let f = &mut vm.ext.files;
+    let fd = f.open(ASHMEM, 2, 0)?;
+    let r = f.ashmem(fd).map_or(Err(EBADF), |m| { m.rename(name); f.fs.truncate(m.h, size) });
+    if r.is_err() { let _ = f.close(fd); }
+    r.map(|_| fd)
 }
-/// The same with a size (ashmem)
-pub fn shared(vm: &mut Vm, size: u64) -> Result<i32, i32> { let fd = memory(vm)?; let r = match &vm.ext.files.get(fd)?.borrow().kind { FKind::File(h) => { let h = *h; vm.ext.files.fs.truncate(h, size) } _ => Ok(()) }; if r.is_err() { let _ = vm.ext.files.close(fd); } r.map(|_| fd) }
-/// The same with something in it
-pub fn filled(vm: &mut Vm, b: &[u8]) -> Result<i32, i32> { let fd = shared(vm, b.len() as u64)?; match vm.ext.files.write(fd, b, Some(0)) { Ok(n) if n == b.len() => Ok(fd), r => { let _ = vm.ext.files.close(fd); Err(r.err().unwrap_or(28)) } } }
+/// The same with something in it, which nobody can change
+pub fn filled(vm: &mut Vm, b: &[u8]) -> Result<i32, i32> {
+    let fd = shared(vm, "", b.len() as u64)?;
+    let f = &mut vm.ext.files;
+    let r = f.ashmem(fd).map_or(Err(EBADF), |m| { m.mapped.set(true); m.protect(1)?; f.fs.write(m.h, 0, b) });
+    if r == Ok(b.len()) { return Ok(fd); }
+    let _ = f.close(fd);
+    Err(r.err().unwrap_or(28))
+}
 /// How large it is, if this is such memory
-pub fn shared_size(vm: &mut Vm, fd: i32) -> Option<u64> { if !vm.ext.files.get(fd).ok()?.borrow().path.starts_with("/data/local/tmp/.memfd") { return None; } vm.ext.files.fstat(fd).ok().map(|s| s.size) }
-/// From now on nobody can write into it who does not do that already. What was taken away does not come back.
-pub fn shared_prot(vm: &mut Vm, fd: i32, prot: i32) -> bool { let Ok(f) = vm.ext.files.get(fd) else { return false }; let mut f = f.borrow_mut(); if prot & 2 != 0 { return f.flags & 3 != 0; } f.flags &= !3; true }
+pub fn shared_size(vm: &mut Vm, fd: i32) -> Option<u64> { vm.ext.files.ashmem(fd)?; vm.ext.files.length(fd).ok() }
+/// From now on only this can be done with it.
+pub fn shared_prot(vm: &mut Vm, fd: i32, prot: i32) -> Result<(), i32> { vm.ext.files.get(fd)?; vm.ext.files.ashmem(fd).ok_or(25)?.protect(prot) }
 pub fn new_fd(vm: &mut Vm, fd: i32) -> Ref {
     let c = vm.boot("Ljava/io/FileDescriptor;");
     let o = vm.heap.new_obj(c);
@@ -90,7 +95,7 @@ fn stat_obj(vm: &mut Vm, s: Stat) -> Ref {
     let me = vm.ext.uid() as u64;
     let c = vm.boot("Landroid/system/StructStat;");
     let o = vm.heap.new_obj(c);
-    for (n, v) in [("st_dev", 1u64), ("st_ino", s.ino), ("st_mode", s.mode as u64), ("st_nlink", s.nlink as u64), ("st_uid", me), ("st_gid", me), ("st_size", s.size), ("st_blksize", 4096), ("st_blocks", (s.size + 511) / 512),
+    for (n, v) in [("st_dev", 1u64), ("st_rdev", s.dev()), ("st_ino", s.ino), ("st_mode", s.mode as u64), ("st_nlink", s.nlink as u64), ("st_uid", me), ("st_gid", me), ("st_size", s.size), ("st_blksize", 4096), ("st_blocks", (s.size + 511) / 512),
         ("st_mtime", (s.mtime / 1000) as u64), ("st_atime", (s.mtime / 1000) as u64), ("st_ctime", (s.mtime / 1000) as u64), ("st_atim", t as u64), ("st_mtim", t as u64), ("st_ctim", t as u64)] { vm.set_field(o, n, v); }
     o
 }
@@ -147,7 +152,7 @@ pub fn avail(vm: &mut Vm, fd: i32) -> Result<u32, i32> {
         FKind::Net(h) => vm.host.net_avail(*h) as u64,
         FKind::Chan(Some(q), _) => q.borrow().len() as u64,
         FKind::Ear(e) => e.borrow().news.iter().map(|n| n.size() as u64).sum(),
-        FKind::File(_) | FKind::Bytes(_) | FKind::Made(_) => vm.ext.files.fstat(fd)?.size.saturating_sub(f.pos),
+        FKind::File(_) | FKind::Bytes(_) | FKind::Made(_) | FKind::Mem(_) => vm.ext.files.length(fd)?.saturating_sub(f.pos),
         _ => 0,
     };
     Ok(n.min(i32::MAX as u64) as u32)
@@ -342,14 +347,14 @@ pub fn register(n: &mut Nats) {
     n.n("readlink", |vm, a| { let p = path(vm, a.r(1))?; let s = sys!(vm, "readlink", match crate::a64::proc::proc_link(vm, &p) { Some(s) => Ok(s), None => vm.ext.files.fs.readlink(&p) }); Ok(vm.str_new(&s) as u64) });
     n.n("realpath", |vm, a| { let p = path(vm, a.r(1))?; sys!(vm, "realpath", crate::a64::proc::stat_path(vm, &p, true)); let s = vm.ext.files.real(&p); Ok(vm.str_new(&s) as u64) });
     for s in ["chown", "lchown", "fchown", "setsockoptLinger", "setsockoptByte", "setsockoptGroupReq", "setsockoptIpMreqn", "madvise", "msync", "mlock", "munlock", "tcdrain", "prctl"] { n.n(s, |_, _| Ok(0)); }
-    n.n("ftruncate", |vm, a| { let fd = fd_int(vm, a.r(1)); let f = sys!(vm, "ftruncate", vm.ext.files.get(fd)); let h = if let FKind::File(h) = f.borrow().kind { h } else { return errno(vm, "ftruncate", EINVAL) }; sys!(vm, "ftruncate", vm.ext.files.fs.truncate(h, a.j(2) as u64)); Ok(0) });
+    n.n("ftruncate", |vm, a| { let fd = fd_int(vm, a.r(1)); sys!(vm, "ftruncate", vm.ext.files.truncate(fd, a.j(2) as u64)); Ok(0) });
     n.n("posix_fallocate", |vm, a| { let fd = fd_int(vm, a.r(1)); sys!(vm, "posix_fallocate", vm.ext.files.reserve(fd, a.j(2) as i64, a.j(4) as i64)); Ok(0) });
     for s in ["fsync", "fdatasync"] { n.n(s, |vm, a| { let fd = fd_int(vm, a.r(1)); match crate::fw::proxy::native(vm, |vm, new| crate::fw::proxy::sync(vm, fd, new))? { Ok(_) => Ok(0), Err(e) => errno(vm, "fsync", e) } }); }
     n.n("dup", |vm, a| { let f = sys!(vm, "dup", vm.ext.files.get(fd_int(vm, a.r(1)))); let fd = vm.ext.files.add_fd(f); Ok(new_fd(vm, fd) as u64) });
     // (Java ends every connection this way: first its number becomes that of something that has ended already, for those who still wait for it, and then it is closed)
     n.n("dup2", |vm, a| { let (fd, t) = (fd_int(vm, a.r(1)), a.i(2)); let f = sys!(vm, "dup2", vm.ext.files.get(fd)); if !(0..32768).contains(&t) { return errno(vm, "dup2", EBADF); } if t != fd { crate::a64::proc::put(vm, f, t as usize); } Ok(new_fd(vm, t) as u64) });
-    n.n("fcntlVoid", |vm, a| fcntl(vm, a.r(1), a.i(2), 0));
-    n.n("fcntlInt", |vm, a| fcntl(vm, a.r(1), a.i(2), a.i(3)));
+    n.n("fcntlVoid", |vm, a| { let fd = fd_int(vm, a.r(1)); Ok(sys!(vm, "fcntl", crate::a64::proc::fcntl(vm, fd, a.i(2), 0))) });
+    n.n("fcntlInt", |vm, a| { let fd = fd_int(vm, a.r(1)); Ok(sys!(vm, "fcntl", crate::a64::proc::fcntl(vm, fd, a.i(2), a.u(3) as u64))) });
     // F_GETLK: nobody is in the way, locks are between processes
     n.n("fcntlFlock", |vm, a| { if matches!(a.i(2), 5 | 12 | 36) && a.r(3) != 0 { vm.set_field(a.r(3), "l_type", 2); } Ok(0) });
     n.n("pipe2", |vm, a| {
@@ -369,7 +374,7 @@ pub fn register(n: &mut Nats) {
         }
         Ok(0)
     });
-    n.n("memfd_create", |vm, _| { let fd = sys!(vm, "memfd_create", memory(vm)); Ok(new_fd(vm, fd) as u64) });
+    n.n("memfd_create", |vm, a| { let p = path(vm, a.r(1))?; let fd = sys!(vm, "memfd_create", vm.ext.files.memfd(&p, a.u(2))); Ok(new_fd(vm, fd) as u64) });
     n.n("mmap", |vm, a| {
         // (addr J, len J, prot, flags, fd, off J)
         let (len, prot, fl) = (a.j(3) as usize, a.i(5), a.i(6));
@@ -379,11 +384,8 @@ pub fn register(n: &mut Nats) {
         let f = sys!(vm, "mmap", vm.ext.files.get(fd_int(vm, a.r(7))));
         let b = f.borrow();
         match &b.kind {
-            // shared memory that may only be read
-            FKind::File(_) if prot & 2 != 0 && fl & 1 != 0 && b.flags & 3 == 0 => errno(vm, "mmap", 13),
-            FKind::File(h) => { let h = *h; let r = vm.ext.files.fs.map(h, a.j(8) as u64, len, prot & 2 != 0, fl & 1 != 0); Ok(sys!(vm, "mmap", r) as u64) }
             FKind::Bytes(d) => Ok(d.as_ptr() as u64 + a.j(8) as u64),
-            _ => errno(vm, "mmap", 19),
+            _ => { let h = sys!(vm, "mmap", b.place(&mut *vm.ext.files.fs, prot, fl & 1 != 0, len as u64)); let r = vm.ext.files.fs.map(h, a.j(8) as u64, len, prot & 2 != 0, fl & 1 != 0); Ok(sys!(vm, "mmap", r) as u64) }
         }
     });
     n.n("munmap", |vm, a| { let p = a.j(1) as u64; if vm.ext.nmem.contains_key(&p) { crate::nfree(vm, p); } else { vm.ext.files.fs.unmap(p as usize as *mut u8, a.j(3) as usize); } Ok(0) });
@@ -694,9 +696,9 @@ pub fn register(n: &mut Nats) {
     });
     n.n("unlockFile0", |vm, a| Ok(crate::a64::proc::close(vm, a.i(0)).err().unwrap_or(0) as u64));
     n.class("Landroid/os/SharedMemory;");
-    n.n("nCreate", |vm, a| { let fd = sys!(vm, "SharedMemory", shared(vm, a.u(1) as u64)); Ok(new_fd(vm, fd) as u64) });
+    n.n("nCreate", |vm, a| { let n = if a.r(0) == 0 { String::new() } else { vm.str_get(a.r(0)) }; let fd = sys!(vm, "SharedMemory_create", shared(vm, &n, a.u(1) as u64)); Ok(new_fd(vm, fd) as u64) });
     n.n("nGetSize", |vm, a| { let fd = fd_int(vm, a.r(0)); Ok(shared_size(vm, fd).map_or(-1i32 as u32 as u64, |n| n)) });
-    n.n("nSetProt", |vm, a| { let fd = fd_int(vm, a.r(0)); Ok(!shared_prot(vm, fd, a.i(1)) as u64) });
+    n.n("nSetProt", |vm, a| { let fd = fd_int(vm, a.r(0)); Ok(shared_prot(vm, fd, a.i(1)).err().unwrap_or(0) as u64) });
     n.class("Landroid/os/MemoryFile;");
     n.n("native_get_size", |vm, a| { let fd = fd_int(vm, a.r(0)); Ok(shared_size(vm, fd).map_or(-1i32 as u32 as u64, |n| n)) });
     // nothing is ever taken away from it
@@ -859,16 +861,6 @@ pub fn register(n: &mut Nats) {
     });
 }
 fn fpath(vm: &Vm, f: Ref) -> String { vm.str_get(vm.get_field(f, "path") as Ref) }
-fn fcntl(vm: &mut Vm, f: Ref, cmd: i32, arg: i32) -> NRes {
-    let fd = fd_int(vm, f);
-    let f = sys!(vm, "fcntl", vm.ext.files.get(fd));
-    match cmd {
-        0 | 1030 => Ok(vm.ext.files.add_fd(f) as u64),
-        3 => Ok(f.borrow().flags as u64),
-        4 => { f.borrow_mut().flags = arg; Ok(0) }
-        _ => Ok(0),
-    }
-}
 fn statvfs(vm: &mut Vm, _a: A) -> NRes {
     let (f, t) = vm.ext.files.fs.space();
     let c = vm.boot("Landroid/system/StructStatVfs;");
@@ -1040,9 +1032,14 @@ pub fn register_nio(n: &mut Nats) {
         let (off, len) = (a.j(2) as u64, a.j(4) as usize);
         if let FKind::Made(_) = b.kind { drop(b); return Ok(copied(vm, "", fd, off, len, a.i(1) != 0, a.i(1) == 1)?.unwrap_or(0)); }
         match &b.kind {
-            FKind::File(h) => { let h = *h; if a.i(1) == 1 { let s = vm.ext.files.fs.fstat(h).map_or(0, |s| s.size); if s < off + len as u64 { let _ = vm.ext.files.fs.truncate(h, off + len as u64); } } let r = vm.ext.files.fs.map(h, off, len, a.i(1) != 0, a.i(1) == 1); Ok(sys!(vm, "", r) as u64) }
             FKind::Bytes(d) => Ok(d.as_ptr() as u64 + off),
-            _ => errno(vm, "", 19),
+            _ => {
+                let h = sys!(vm, "", b.place(&mut *vm.ext.files.fs, if a.i(1) == 0 { 1 } else { 3 }, a.i(1) != 2, len as u64));
+                // (memory of the device does not get longer, and that is no error)
+                if a.i(1) == 1 && vm.ext.files.length(fd).is_ok_and(|n| n < off + len as u64) { let _ = vm.ext.files.truncate(fd, off + len as u64); }
+                let r = vm.ext.files.fs.map(h, off, len, a.i(1) != 0, a.i(1) == 1);
+                Ok(sys!(vm, "", r) as u64)
+            }
         }
     });
     n.n("unmap0", |vm, a| { vm.ext.files.fs.unmap(a.j(0) as usize as *mut u8, a.j(2) as usize); Ok(0) });
@@ -1088,7 +1085,7 @@ pub fn register_nio(n: &mut Nats) {
     n.n("lock0", |_, _| Ok(0));
     n.n("release0", |_, _| Ok(0));
     n.n("size0", |vm, a| { let fd = fd_int(vm, a.r(0)); let s = sys!(vm, "", vm.ext.files.fstat(fd)); Ok(s.size) });
-    n.n("truncate0", |vm, a| { let fd = fd_int(vm, a.r(0)); let f = sys!(vm, "", vm.ext.files.get(fd)); let h = if let FKind::File(h) = f.borrow().kind { h } else { return errno(vm, "", EINVAL) }; sys!(vm, "", vm.ext.files.fs.truncate(h, a.j(1) as u64)); Ok(0) });
+    n.n("truncate0", |vm, a| { let fd = fd_int(vm, a.r(0)); sys!(vm, "", vm.ext.files.truncate(fd, a.j(1) as u64)); Ok(0) });
     n.n("close0", |vm, a| { let fd = fd_int(vm, a.r(0)); let _ = crate::a64::proc::close(vm, fd); Ok(0) });
     n.n("preClose0", |vm, a| { let fd = fd_int(vm, a.r(0)); if vm.ext.files.get(fd).is_ok_and(|f| matches!(f.borrow().kind, FKind::Net(_) | FKind::Unix(_) | FKind::Chan(..))) { crate::a64::proc::put(vm, Files::over(), fd as usize); wake_io(vm); } Ok(0) });
     n.n("closeIntFD", |vm, a| { let _ = crate::a64::proc::close(vm, a.i(0)); Ok(0) });

@@ -8,7 +8,12 @@ pub type Name = (&'static str, &'static str, Vec<&'static str>);
 fn lines() -> impl Iterator<Item = std::str::Split<'static, char>> { names().0.split('\n').skip(1).map(|l| l.split('|')) }
 pub fn all() -> Vec<String> { lines().filter_map(|mut l| l.next().map(String::from)).collect() }
 fn line(n: &str) -> Option<[&'static str; 5]> {
-    lines().map(|l| { let mut v = [""; 5]; for (a, b) in v.iter_mut().zip(l) { *a = b; } v }).find(|v| [v[0], v[1]].into_iter().chain(v[4].split(',')).any(|x| x.eq_ignore_ascii_case(n)))
+    lines().map(|l| { let mut v = [""; 5]; for (a, b) in v.iter_mut().zip(l) { *a = b; } v }).find(|v| [v[0], v[1]].into_iter().chain(v[4].split(',')).any(|x| same_name(x, n)))
+}
+/// As ICU compares them: capitals, `-`, `_` and spaces do not count (`EUC_JP` is `EUC-JP`).
+fn same_name(a: &str, b: &str) -> bool {
+    fn key(s: &str) -> impl Iterator<Item = u8> + '_ { s.bytes().filter(|c| !matches!(c, b'-' | b'_' | b' ')).map(|c| c.to_ascii_lowercase()) }
+    key(a).eq(key(b))
 }
 pub fn find(n: &str) -> Option<Name> { line(n).map(|v| (v[0], v[1], v[4].split(',').collect())) }
 
@@ -135,3 +140,13 @@ impl Set {
 }
 /// Windows writes a few signs of Japanese with other characters than the standard.
 fn same(k: u8, c: u32) -> u32 { if k != b'S' { return c; } match c { 0xff5e => 0x301c, 0x2225 => 0x2016, 0xff0d => 0x2212, 0xffe0 => 0xa2, 0xffe1 => 0xa3, 0xffe2 => 0xac, _ => c } }
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn loose_names() {
+        assert_eq!(super::find("EUC_JP").map(|v| v.0), Some("EUC-JP"));
+        assert!(super::Set::new("euc_jp").is_some());
+        assert!(super::find("no_such_charset").is_none());
+    }
+}

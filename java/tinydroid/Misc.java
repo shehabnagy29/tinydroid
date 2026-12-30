@@ -190,20 +190,22 @@ public final class Misc {
         static EditorInfo ei;
         static IBinder client;
         /** Somebody writes text, into a field for it or because the app has asked for a keyboard. Otherwise the keys of the computer are those of a keyboard for games. */
-        private static boolean typing, field, shown;
-        private static void typing() { boolean t = field || shown; if (t != typing) { typing = t; Sys.host("typing " + (t ? 1 : 0)); } }
+        private static boolean typing, field, shown, away;
+        private static void typing() { boolean t = (field || shown) && !away; if (t != typing) { typing = t; Sys.host("typing " + (t ? 1 : 0)); } }
+        /** The keys are for somebody else (KeyEditor), whatever the app does meanwhile, or again for whoever writes text. */
+        static void away(boolean on) { away = on; typing(); }
         public List<InputMethodInfo> getInputMethodList(int u) { return new ArrayList<>(); }
         public List<InputMethodInfo> getEnabledInputMethodList(int u) { return new ArrayList<>(); }
         public InputBindResult startInputOrWindowGainedFocus(int reason, IInputMethodClient c, IBinder w, int f, int soft, int wf, EditorInfo a, IInputContext x, int miss, int sdk) {
             // who takes no text gets keys. Views of games often say that they take some, but not that they are a field for it (2: IS_TEXT_EDITOR)
             // an input method that works on something for another field has to forget it
-            if (a != null && half) { half = false; Sys.host("typing 1"); }
+            if (a != null && half) { half = false; if (typing) Sys.host("typing 1"); }
             if (a != null) { ic = x; ei = a; field = x != null && a.inputType != 0 && (f & 2) != 0; shown &= x != null && a.inputType != 0; typing(); }
             if (c != null && client != c.asBinder()) { client = c.asBinder(); try { c.setActive(true, false); } catch (RemoteException e) { } }
             if (a == null || a.inputType == 0) Sys.host("ime 0");
             return new InputBindResult(InputBindResult.ResultCode.SUCCESS_WAITING_IME_SESSION, null, null, "tinydroid/.Ime", 1, null);
         }
-        public boolean showSoftInput(IInputMethodClient c, IBinder w, int f, ResultReceiver r) { Sys.host("ime 1"); shown = true; typing(); if (r != null) r.send(2, null); return true; }
+        public boolean showSoftInput(IInputMethodClient c, IBinder w, int f, ResultReceiver r) { if (!away) Sys.host("ime 1"); shown = true; typing(); if (r != null) r.send(2, null); return true; }
         public boolean hideSoftInput(IInputMethodClient c, IBinder w, int f, ResultReceiver r) { Sys.host("ime 0"); shown = false; typing(); if (r != null) r.send(3, null); return true; }
         static boolean commit(String s) { half = false; if (ic == null) return false; try { ic.commitText(s, 1); return true; } catch (RemoteException e) { return false; } }
         private static boolean half;

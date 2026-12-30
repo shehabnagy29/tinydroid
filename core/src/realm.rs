@@ -9,10 +9,12 @@ use crate::vm::{NRes, Nats, Thread, Trap, Vm, Wait};
 use std::collections::HashSet;
 
 /// What is there once in a process: only one of them runs Java code at a time, and finds here what belongs to it.
-const OWN: [(&str, &str); 8] = [
+const OWN: [(&str, &str); 13] = [
     ("Landroid/os/Looper;", "sMainLooper"), ("Landroid/app/ActivityThread;", "sCurrentActivityThread"), ("Landroid/app/ActivityThread;", "sMainThreadHandler"),
     ("Landroid/os/Handler;", "MAIN_THREAD_HANDLER"), ("Landroid/os/AsyncTask;", "sHandler"), ("Landroid/view/Choreographer;", "mMainInstance"), ("Ljava/lang/Thread;", "defaultUncaughtExceptionHandler"),
     ("Ljava/lang/Runtime;", "currentRuntime"),
+    // the threads for work on the side: a browser ends those of its process and puts its own in the place
+    ("Landroid/os/AsyncTask;", "THREAD_POOL_EXECUTOR"), ("Landroid/os/AsyncTask;", "SERIAL_EXECUTOR"), ("Landroid/os/AsyncTask;", "sDefaultExecutor"), ("Landroid/os/AsyncTask;", "sBackupExecutor"), ("Landroid/os/AsyncTask;", "sBackupExecutorQueue"),
 ];
 /// `pid`: the number of its process, which is that of its main thread; `kept`: what `OWN` holds while others go on; `space`: where the linker has its libraries (a64/jni.rs); `keys` and `vars`: the keys of its threads and its variables (a64/own.rs);
 /// `loader`: that of its classes. What is given back when it is over: `refs`, global references of its native code, and `asked`, memory as `proc::left` wants to know it
@@ -151,7 +153,7 @@ fn over(vm: &mut Vm, n: u16) {
     }, &[n as u32], 0));
 }
 /// Threads that the platform makes once for all who are in the process: they stay when whoever needed one first is over.
-pub fn common(name: &str) -> bool { ["AsyncTask #", "queued-work-looper", "ConnectivityThread", "FileObserver", "ForkJoinPool.commonPool"].iter().any(|n| name.starts_with(n)) }
+pub fn common(name: &str) -> bool { ["queued-work-looper", "ConnectivityThread", "FileObserver", "ForkJoinPool.commonPool"].iter().any(|n| name.starts_with(n)) }
 /// A signal for another one. False: this is the number of none
 pub fn kill(vm: &mut Vm, pid: u32, sig: i32) -> bool {
     let Some(n) = vm.realms.of(pid).filter(|n| *n != vm.t().realm) else { return false };
@@ -174,7 +176,15 @@ pub fn near(vm: &mut Vm, b: Ref) -> NRes {
 pub fn plain(vm: &mut Vm, b: Ref) -> Ref { if b == 0 || vm.realms.all.is_empty() || vm.cls(vm.heap.class_of(b)).desc() != b"Ltinydroid/Realm$Far;" { b } else { vm.get_field(b, "b") as Ref } }
 pub fn register(n: &mut Nats) {
     n.class("Ltinydroid/Realm;");
-    n.n("begin", |vm, a| { let s = vm.str_get(a.r(0)); Ok(begin(vm, s) as u64) });
+    n.n("begin", |vm, a| {
+        // what this class makes when it begins the app has, and then the new one once more
+        let (t, c) = (vm.t(), vm.boot("Landroid/os/AsyncTask;"));
+        vm.ensure_init(t, c)?;
+        let s = vm.str_get(a.r(0));
+        let n = begin(vm, s);
+        let m = vm.method(c, "<clinit>", "()V");
+        Err(Trap::call(m, &[]).then(|_, st, r| r.map(|_| st[0] as u64).map_err(Trap::Throw), &[n as u32], 0))
+    });
     n.n("now", |vm, _| Ok(vm.t().realm as u64));
     // (a thread that does something for another one)
     n.n("enter", |vm, a| {

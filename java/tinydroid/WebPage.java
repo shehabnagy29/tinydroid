@@ -794,11 +794,12 @@ public abstract class WebPage implements WebViewProvider, WebViewProvider.ViewDe
         return true;
     }
     private void finger(MotionEvent e, WebEngine.Done d) {
-        int a = e.getActionMasked();
+        int a = e.getActionMasked(), one = a == 6 ? e.getActionIndex() : -1;
         String t = a == 0 || a == 5 ? "touchStart" : a == 2 ? "touchMove" : a == 1 || a == 6 ? "touchEnd" : a == 3 ? "touchCancel" : null;
         if (t == null) return;
         JSONArray l = new JSONArray();
-        if (a == 0 || a == 5 || a == 2) for (int i = 0; i < e.getPointerCount(); i++) l.put(o("x", (double) (e.getX(i) / ds), "y", (double) (e.getY(i) / ds - base), "id", e.getPointerId(i)));
+        // ("touchEnd" with one finger is the end of that one, whatever the description of it says, and with none that of all)
+        if (a != 1 && a != 3) for (int i = 0; i < e.getPointerCount(); i++) if (one < 0 || i == one) l.put(o("x", (double) (e.getX(i) / ds), "y", (double) (e.getY(i) / ds - base), "id", e.getPointerId(i)));
         say("Input.dispatchTouchEvent", o("type", t, "touchPoints", l), d);
     }
     public boolean onGenericMotionEvent(MotionEvent e) {

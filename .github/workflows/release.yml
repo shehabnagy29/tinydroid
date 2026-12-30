@@ -1,10 +1,11 @@
 # Builds the packages from nothing (tools/release.sh), tries the one for Windows on a real Windows, and publishes them. It starts with a tag:
 #   git tag v0.12.0 && git push origin v0.12.0
 # or by hand (Actions, release, Run workflow). In a private repository a tag alone starts nothing, because the minutes cost something there.
+# By hand it can also try a branch and publish nothing: gh workflow run release.yml --ref <branch> -f publish=false
 name: release
 on:
   push: { tags: ['v*'] }
-  workflow_dispatch:
+  workflow_dispatch: { inputs: { publish: { description: 'Publish the packages? Otherwise they are only built and tried on Windows', type: boolean, default: true } } }
 permissions: { contents: write }
 env:
   GH_TOKEN: ${{ github.token }}
@@ -17,7 +18,7 @@ jobs:
     timeout-minutes: 60
     outputs: { tag: '${{ steps.version.outputs.tag }}' }
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - id: version
         run: |
           tag=v$(sed -n 's/^version = "\(.*\)"/\1/p' host/Cargo.toml | head -1)
@@ -27,7 +28,7 @@ jobs:
       - run: sudo apt-get update -q && sudo apt-get install -yq clang lld openjdk-17-jdk-headless e2fsprogs zip
       - run: rustup target add x86_64-pc-windows-gnu && pip install --quiet --require-hashes -r tools/dev/zig.txt
       - run: bash tools/dev/setup.sh -y
-      # the key for the statistics that somebody may agree to (docs/privacy.md); a fork has none, and its packages neither ask nor send
+      # the key for the statistics (docs/privacy.md); a fork has none, and its packages neither say nor send anything
       - run: bash tools/release.sh out
         env: { TINYDROID_STATS: "${{ secrets.TINYDROID_STATS }}" }
       - name: a draft that nobody sees yet
@@ -42,6 +43,18 @@ jobs:
 
   publish:
     needs: [packages, windows]
+    if: ${{ github.event_name == 'push' || inputs.publish }}
     runs-on: ubuntu-24.04
     steps:
       - run: gh release edit '${{ needs.packages.outputs.tag }}' --draft=false --latest
+
+  # only tried: the draft goes, whatever Windows said about it
+  tried:
+    needs: [packages, windows]
+    if: ${{ always() && github.event_name != 'push' && !inputs.publish && needs.packages.outputs.tag != '' }}
+    runs-on: ubuntu-24.04
+    env: { TAG: '${{ needs.packages.outputs.tag }}' }
+    steps:
+      - run: |
+          [ "$(gh release view "$TAG" --json isDraft --jq .isDraft)" = true ] || { echo "$TAG is no draft, it stays."; exit 1; }
+          gh release delete "$TAG" --yes

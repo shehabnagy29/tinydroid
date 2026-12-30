@@ -71,9 +71,9 @@ final class Small {
             throw new SecurityException("getSerial: The user " + Binder.getCallingUid() + " does not meet the requirements to access device identifiers.");
         }
     }
-    /** An ordinary device, dark or light as the app sees it. */
+    /** An ordinary device or a television, dark or light as the app sees it. */
     public abstract static class Modes extends IUiModeManager.Stub {
-        public int getCurrentModeType() { return "1".equals(android.os.SystemProperties.get("tinydroid.tv")) ? Configuration.UI_MODE_TYPE_TELEVISION : Configuration.UI_MODE_TYPE_NORMAL; }
+        public int getCurrentModeType() { return Boot.config().uiMode & Configuration.UI_MODE_TYPE_MASK; }
         public int getNightMode() { return Boot.config().isNightModeActive() ? UiModeManager.MODE_NIGHT_YES : UiModeManager.MODE_NIGHT_NO; }
     }
     /**

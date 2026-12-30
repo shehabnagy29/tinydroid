@@ -870,7 +870,7 @@ pub fn register(n: &mut Nats) {
         let own = crate::natives::io::fd_int(vm, a.r(0));
         let copy = super::proxy::whole(vm, own)?;
         let fd = copy.unwrap_or(own);
-        let n = vm.ext.files.fstat(fd).map_or(0, |s| s.size);
+        let n = vm.ext.files.length(fd).unwrap_or(0);
         let p = vm.ext.files.seek(own, 0, 1).unwrap_or(0);
         let all = (n - p.min(n)) as usize;
         // the size of a picture is at its beginning, only after long notes further back

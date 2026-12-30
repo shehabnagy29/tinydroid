@@ -61,7 +61,7 @@ impl Pool {
         while self.sh.busy.load(Ordering::SeqCst) > 0 { s = self.sh.done.wait(s).unwrap(); }
         drop(s);
         // as if this one had done all of it alone
-        if self.sh.broken.swap(false, Ordering::SeqCst) || mine.is_none() { let what = crate::a64::trap::said(); panic!("a painter: {what}"); }
+        if self.sh.broken.swap(false, Ordering::SeqCst) || mine.is_none() { let (what, at) = crate::a64::trap::said(); crate::a64::trap::from(at); panic!("a painter: {what}"); }
     }
 }
 fn work(sh: &Shared, n: usize, f: &(dyn Fn(usize, usize) + Sync), who: usize) { loop { let i = sh.next.fetch_add(1, Ordering::Relaxed); if i >= n { return; } f(i, who); } }

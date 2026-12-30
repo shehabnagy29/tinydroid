@@ -22,6 +22,9 @@ import static tinydroid.Sys.tr;
 public final class Apps {
     public static final class App {
         public String file, pkg, label, main, version;
+        /** The page that it has for televisions, empty if there is none; on one of them `main` is this one */
+        String tv = "";
+        private void pick() { if (Boot.tv() && !tv.isEmpty()) main = tv; }
         public int code, target, icon, theme;
         public long size, time;
         public boolean home, system;
@@ -66,8 +69,8 @@ public final class Apps {
             String[] s = read(known(f.getPath(), ".txt")).split("\n", -1);
             App a = new App();
             long size = Bundles.size(f.getPath());
-            if (!s[0].equals("2 " + size)) return null;
-            a.file = f.getPath(); a.pkg = s[1]; a.label = s[2]; a.main = s[3]; a.version = s[4];
+            if (!s[0].equals("3 " + size)) return null;
+            a.file = f.getPath(); a.pkg = s[1]; a.label = s[2]; a.main = s[3]; a.version = s[4]; a.tv = s[6]; a.pick();
             String[] n = s[5].split(" ");
             a.code = Integer.parseInt(n[0]); a.target = Integer.parseInt(n[1]); a.icon = Integer.parseInt(n[2]); a.theme = Integer.parseInt(n[3]); a.home = n[4].equals("1");
             a.size = size; a.time = f.lastModified(); a.system = a.file.startsWith("/system/"); a.named = a.system || n.length > 5 && n[5].equals(tongues());
@@ -84,6 +87,8 @@ public final class Apps {
         if (n != null) for (String s : n) { String f = Bundles.IN + "/" + s; if (!s.startsWith(".") && Bundles.named(s) && !Bundles.tried.contains(f)) l.add(f.equals(Bundles.wanted) ? 0 : l.size(), f); }
         return l;
     }
+    /** Files lent for this run (--app) are known from the start: look into them once, before the first app can ask for one by name. */
+    static void lent() { if (!android.os.SystemProperties.get("tinydroid.lent").isEmpty()) for (String f : fresh()) if (f.startsWith("/data/app/") && !f.equals(Bundles.wanted) && lent(new File(f))) add(f); }
     static App find(String pkg) { for (App a : list()) if (a.pkg.equals(pkg)) return a; return null; }
 
     // ---- what apps take from each other ----
@@ -170,15 +175,19 @@ public final class Apps {
     /** Name, icon and main activity of an APK, wherever it lies. */
     static Bitmap face(App a, PackageParser.Package p, String file) throws IOException {
         a.pkg = p.packageName; a.version = p.mVersionName == null ? "" : p.mVersionName; a.code = p.mVersionCode; a.target = p.applicationInfo.targetSdkVersion;
-        PackageParser.Activity m = null;
+        PackageParser.Activity m = null, t = null;
         for (PackageParser.Activity x : p.activities) for (IntentFilter i : x.intents) if (i.hasAction(Intent.ACTION_MAIN)) {
             if (i.hasCategory(Intent.CATEGORY_HOME)) a.home = true;
             if (m == null && i.hasCategory(Intent.CATEGORY_LAUNCHER) && x.info.enabled) m = x;
+            if (t == null && i.hasCategory(Intent.CATEGORY_LEANBACK_LAUNCHER) && x.info.enabled) t = x;
         }
         if (m == null && a.home) for (PackageParser.Activity x : p.activities) for (IntentFilter i : x.intents) if (m == null && i.hasCategory(Intent.CATEGORY_HOME)) m = x;
         int label = p.applicationInfo.labelRes; CharSequence name = p.applicationInfo.nonLocalizedLabel;
         a.icon = p.applicationInfo.icon; a.theme = p.applicationInfo.theme;
-        if (m != null) { a.main = m.info.name; if (m.info.labelRes != 0) label = m.info.labelRes; else if (m.info.nonLocalizedLabel != null) { name = m.info.nonLocalizedLabel; label = 0; } if (m.info.icon != 0) a.icon = m.info.icon; }
+        if (m != null) a.main = m.info.name;
+        // (one that is made for televisions only has its name and its picture there)
+        if (t != null) { a.tv = t.info.name; if (m == null) m = t; }
+        if (m != null) { if (m.info.labelRes != 0) label = m.info.labelRes; else if (m.info.nonLocalizedLabel != null) { name = m.info.nonLocalizedLabel; label = 0; } if (m.info.icon != 0) a.icon = m.info.icon; }
         int[] d = Sys.display();
         DisplayMetrics dm = new DisplayMetrics();
         dm.setToDefaults(); dm.densityDpi = d[2]; dm.density = dm.scaledDensity = d[2] / 160f; dm.widthPixels = d[0]; dm.heightPixels = d[1]; dm.xdpi = dm.ydpi = d[2];
@@ -226,7 +235,8 @@ public final class Apps {
             b.recycle();
             write(new File(DIR, key(file) + ".png"), o.toByteArray());
             doors(file, p);
-            write(new File(DIR, key(file) + ".txt"), ("2 " + a.size + "\n" + a.pkg + "\n" + a.label + "\n" + a.main + "\n" + a.version + "\n" + a.code + " " + a.target + " " + a.icon + " " + a.theme + " " + (a.home ? 1 : 0) + " " + in).getBytes("UTF-8"));
+            write(new File(DIR, key(file) + ".txt"), ("3 " + a.size + "\n" + a.pkg + "\n" + a.label + "\n" + a.main + "\n" + a.version + "\n" + a.code + " " + a.target + " " + a.icon + " " + a.theme + " " + (a.home ? 1 : 0) + " " + in + "\n" + a.tv).getBytes("UTF-8"));
+            a.pick();
             return a;
         } catch (Throwable e) {
             android.util.Log.e("tinydroid", "cannot install " + file, e);
@@ -250,6 +260,7 @@ public final class Apps {
         forget(a);
         Accounts.gone(a.pkg);
         Sync.gone(a.pkg);
+        Keymap.delete(a.pkg);
         rm(new File(a.file)); rm(new File(Bundles.OBB, a.pkg));
         turn++;
         Sys.host("removed " + a.file);

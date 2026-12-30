@@ -184,8 +184,8 @@ impl Conn {
             if let [peer] = numbers(s)[..] { c.later.push((peer, hex(w)?)); continue; }
             let ([id, peer, two], (rx, tx)) = (numbers(s)[..].try_into().ok()?, <(Rc<Pipe>, Rc<Pipe>)>::default());
             let words = if w.is_empty() { vec![] } else { String::from_utf8(hex(w)?).ok()?.split('\u{1}').map(String::from).collect() };
-            let j = droid::follow(c.cx.clone(), two != 0, words, rx.clone(), tx.clone());
-            c.streams.push(Stream { id, peer, rx, owe: false, tx, busy: false, job: Some(Box::pin(j)), v2: two != 0, follow: None, door: false, over: false });
+            let j = droid::follow(c.cx.clone(), two & 1 != 0, words, rx.clone(), tx.clone());
+            c.streams.push(Stream { id, peer, rx, owe: false, tx, busy: two & 2 != 0, job: Some(Box::pin(j)), v2: two & 1 != 0, follow: None, door: false, over: false });
         }
         if let Some((n, d)) = part.split_once(':') {
             let d = hex(d)?;
@@ -199,7 +199,7 @@ impl Conn {
         let part = if self.left > 0 { &self.body } else { &self.head };
         if !self.up || self.dead || !self.out.is_empty() || part.len() + self.later.iter().map(|l| l.1.len()).sum::<usize>() > 4 << 10 { return None; }
         let mut s = format!("{}/{}/{}", self.ver, self.max, self.last);
-        for t in &self.streams { if let Some(w) = &t.follow { s.push_str(&format!("_{}/{}/{}:", t.id, t.peer, t.v2 as u8)); for b in w.join("\u{1}").bytes() { s.push_str(&format!("{b:02x}")); } } }
+        for t in &self.streams { if let Some(w) = &t.follow { s.push_str(&format!("_{}/{}/{}:", t.id, t.peer, t.v2 as u8 | (t.busy as u8) << 1)); for b in w.join("\u{1}").bytes() { s.push_str(&format!("{b:02x}")); } } }
         for r in &self.rev { s.push_str("_r:"); for b in format!("{};{}", r.at, r.to).bytes() { s.push_str(&format!("{b:02x}")); } }
         for (a, w) in &self.later { s.push_str(&format!("_{a}:")); for b in w { s.push_str(&format!("{b:02x}")); } }
         if self.left > 0 { s.push_str(&format!("+{}/{}/{}/{}:", self.cmd.0, self.cmd.1, self.cmd.2, self.left)); } else if !part.is_empty() { s.push_str("+:"); }
@@ -346,9 +346,9 @@ impl Conn {
     }
     /// This process is about to be replaced: whoever waits for nothing in particular is to come to an end.
     pub fn leave(&mut self) { self.cx.0.leaving.set(true); }
-    pub fn idle(&self) -> bool { self.streams.iter().all(|s| s.follow.is_some() && s.tx.q.borrow().is_empty()) && self.out.is_empty() }
-    /// Cut off what is left.
-    pub fn cut(&mut self) { for s in std::mem::take(&mut self.streams) { if s.follow.is_some() { self.streams.push(s); continue; } let q = std::mem::take(&mut *s.tx.q.borrow_mut()); if !s.busy && !q.is_empty() { let v: Vec<u8> = q.into_iter().collect(); self.send(WRTE, s.id, s.peer, &v[..v.len().min(self.max)]); } self.send(CLSE, s.id, s.peer, &[]); } }
+    pub fn idle(&self) -> bool { self.streams.iter().all(|s| s.follow.is_some() && !s.busy && s.tx.q.borrow().is_empty()) && self.out.is_empty() }
+    /// Cut off what is left. A stream goes on only if everything it had to say is out: with a gap in it nobody could read the rest.
+    pub fn cut(&mut self) { for s in std::mem::take(&mut self.streams) { if s.follow.is_some() && s.tx.q.borrow().is_empty() { self.streams.push(s); continue; } let q = std::mem::take(&mut *s.tx.q.borrow_mut()); if !s.busy && !q.is_empty() { let v: Vec<u8> = q.into_iter().collect(); self.send(WRTE, s.id, s.peer, &v[..v.len().min(self.max)]); } self.send(CLSE, s.id, s.peer, &[]); } }
 }
 impl Default for Conn { fn default() -> Conn { Conn::new() } }
 
@@ -474,6 +474,7 @@ mod tests {
         let s = |id: u32, follow: Option<Vec<String>>| Stream { id, peer: id + 100, rx: Default::default(), owe: false, tx: Default::default(), busy: false, job: None, v2: id == 3, follow, door: false, over: false };
         // `am instrument`, a command that goes on, and one that ends with this process
         c.streams = vec![s(3, Some(vec![])), s(4, Some(vec!["monkey".into(), "a_b/c:d+".into(), "\u{e9} ".into()])), s(5, None)];
+        c.streams[1].busy = true;
         c.rev = vec![Rev { at: "tcp:8081".into(), to: "tcp:19000".into(), fd: 7 }, Rev { at: "localabstract:a b".into(), to: "tcp:1".into(), fd: 8 }];
         c.later = vec![(77, b"shell:echo ,_:+\0".to_vec())];
         c.head = b"WRTE".to_vec();
@@ -482,7 +483,7 @@ mod tests {
         assert!(!t.contains(','));
         let d = Conn::resume(&t).unwrap();
         assert_eq!((d.ver, d.max, d.last, d.up, &d.head), (c.ver, 70000, 9, true, &c.head));
-        assert_eq!(d.streams.iter().map(|s| (s.id, s.peer, s.v2)).collect::<Vec<_>>(), [(3, 103, true), (4, 104, false)]);
+        assert_eq!(d.streams.iter().map(|s| (s.id, s.peer, s.v2, s.busy)).collect::<Vec<_>>(), [(3, 103, true, false), (4, 104, false, true)]);
         assert_eq!((d.rev.iter().map(|r| format!("{}>{}", r.at, r.to)).collect::<Vec<_>>(), &d.later), (vec!["tcp:8081>tcp:19000".to_string(), "localabstract:a b>tcp:1".into()], &c.later));
         for t in ["", "1", "1/2/3_", "1/2/3_x:zz", "1/2/3_1/2/3:0g", "1/2/3_r:41"] { assert!(Conn::resume(t).is_none(), "{t}"); }
     }

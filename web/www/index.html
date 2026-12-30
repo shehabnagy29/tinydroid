@@ -80,7 +80,7 @@ summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:
       <li>One device runs at a time, in one tab.</li>
     </ul>
     <details><summary>Log and data</summary><div id="log"></div><button id="wipe">Delete all data of Tinydroid in this browser</button></details>
-    <p>Tinydroid is free for <a href="LICENSE.txt">noncommercial use</a>. Business use needs a paid license: <a href="mailto:fadla@biome.id">fadla@biome.id</a>. The code and the fonts of Android come from the <a href="https://source.android.com">Android Open Source Project</a>. The licences of everything in it are in <a href="NOTICE.txt">NOTICE.txt</a>, and those of the parts of Android, as they came with them, in <a href="NOTICE-android.txt">NOTICE-android.txt</a>. Some classes are from OpenJDK, under the GPL 2 with the Classpath Exception: <a href="openjdk-classes-src.tar.gz">their source code</a>. Android is a trademark of Google LLC. Tinydroid is not affiliated with or endorsed by Google.</p>
+    <p>Tinydroid is free for <a href="LICENSE.txt">noncommercial use</a> and for developers who work alone. Use by a company needs a paid license: <a href="mailto:fadla@biome.id">fadla@biome.id</a>. The code and the fonts of Android come from the <a href="https://source.android.com">Android Open Source Project</a>. The licences of everything in it are in <a href="NOTICE.txt">NOTICE.txt</a>, and those of the parts of Android, as they came with them, in <a href="NOTICE-android.txt">NOTICE-android.txt</a>. Some classes are from OpenJDK, under the GPL 2 with the Classpath Exception: <a href="openjdk-classes-src.tar.gz">their source code</a>. Android is a trademark of Google LLC. Tinydroid is not affiliated with or endorsed by Google.</p>
   </div>
   <div class="phone" id="phone">
     <div class="glass">
@@ -149,7 +149,8 @@ w.onmessage = ({ data: d }) => {
     $('now').textContent = `${home ? 'Home screen' : label(app)}: ${nf.format(d.stats.classes)} classes, ${d.stats.threads} threads, ${d.stats.fps} fps`;
   }
   else if (d.load) say('Loading ' + (d.what ? label(Object.keys(names).find(k => names[k] === d.what) || 'the app') : 'the system'), nf.format(d.load / 1e6) + ' of ' + nf.format(d.of / 1e6) + ' MB', d.load / d.of * 100);
-  else if (d.starting !== undefined) { app = d.starting; home = !app; drawn = false; since = performance.now(); if (!$('wait').hidden || app) say(home ? 'Starting' : 'Opening ' + label(app), ''); }
+  // (nobody writes in an app that begins)
+  else if (d.starting !== undefined) { event('typing 0'); app = d.starting; home = !app; drawn = false; since = performance.now(); if (!$('wait').hidden || app) say(home ? 'Starting' : 'Opening ' + label(app), ''); }
   else if (d.taken) say('Tinydroid is open in another tab', 'Close that tab, and this one starts.');
   else if (d.booted) say('It does not start', 'code ' + d.booted);
   else if (d.ready) { ready = true; window.ready = 1; }
@@ -178,18 +179,33 @@ screen_.onpointercancel = e => { if (down) { down = false; send({ t: 'touch', a:
 screen_.oncontextmenu = e => { e.preventDefault(); key(4); };
 screen_.addEventListener('wheel', e => {   // a wheel is a finger that drags; the device makes it smooth
   e.preventDefault();
-  const far = d => -Math.max(-120, Math.min(120, d)) * 1.4;
-  send({ t: 'wheel', ...pos(e), dx: far(e.deltaX), dy: far(e.deltaY), notch: +(Math.abs(e.deltaY) + Math.abs(e.deltaX) >= 50) });
+  // Chrome counts a wheel in pixels, Firefox in lines: one notch is 100 there and 3 here, so lines and pages are made pixels first
+  const k = [1, 33, 400][e.deltaMode] || 1, far = d => -Math.max(-120, Math.min(120, d * k)) * 1.4;
+  send({ t: 'wheel', ...pos(e), dx: far(e.deltaX), dy: far(e.deltaY), notch: +((Math.abs(e.deltaY) + Math.abs(e.deltaX)) * k >= 50) });
 }, { passive: false });
 const key = (c, m) => { send({ t: 'key', a: 0, code: c, meta: m }); send({ t: 'key', a: 1, code: c, meta: m }); };
 for (const b of document.querySelectorAll('[data-k]')) b.onclick = () => key(+b.dataset.k);
 const K = { Backspace: 67, Enter: 66, Tab: 61, Escape: 4, ArrowUp: 19, ArrowDown: 20, ArrowLeft: 21, ArrowRight: 22, Delete: 112, Home: 122, End: 123, PageUp: 92, PageDown: 93 };
+// without a text to write, letters are the keys of a keyboard as well, as games want them: by what stands on the key, as in a window, and by its place where that is no letter of ours
+const G = { Space: 62, ShiftLeft: 59, ShiftRight: 60, ControlLeft: 113 };
+const code = e => {
+  if (K[e.key] || typing || e.target === $('type')) return K[e.key];
+  const l = e.key > '~' && /^Key[A-Z]$/.test(e.code) ? e.code[3] : e.key.toUpperCase();
+  return /^[A-Z]$/.test(l) ? l.charCodeAt(0) - 65 + 29 : /^Digit\d$/.test(e.code) ? +e.code[5] + 7 : G[e.code];
+};
+// a key is down for as long as somebody holds it, although it repeats, and comes up as what it went down as: one of the number pad may be another one by then
+const held = new Map(), which = e => e.code || e.key;
+// when somebody else gets the keys, nobody says any more that one comes up. (Nor does a Mac while Cmd is down)
+const rest = () => { for (const k of held.values()) send({ t: 'key', a: 1, code: k, meta: 0 }); held.clear(); };
+const offkey = e => { const k = held.get(which(e)); if (k) { e.preventDefault(); held.delete(which(e)); send({ t: 'key', a: 1, code: k, meta: +e.shiftKey }); } if (e.key === 'Meta') rest(); };
 const onkey = e => {
-  if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
-  if (K[e.key]) { if (e.target === $('type') && (e.key === 'Backspace' || e.key === 'Enter') && e.keyCode === 229) return; e.preventDefault(); key(K[e.key], e.shiftKey ? 1 : 0); if (e.target === $('type')) $('type').value = last = ''; }
+  if (e.key === 'F9' && e.ctrlKey && e.shiftKey) { e.preventDefault(); if (!e.repeat) key(139, 0x3001); return; }
+  if (e.metaKey || e.altKey || e.isComposing || e.ctrlKey && e.code !== 'ControlLeft') return;
+  const k = held.get(which(e)) || code(e);
+  if (k) { if (e.target === $('type') && (e.key === 'Backspace' || e.key === 'Enter') && e.keyCode === 229) return; e.preventDefault(); held.set(which(e), k); send({ t: 'key', a: 0, code: k, meta: +e.shiftKey }); $('type').value = last = ''; }
   else if (e.key.length === 1 && e.target !== $('type')) { e.preventDefault(); send({ t: 'text', s: e.key }); }
 };
-screen_.addEventListener('keydown', onkey); $('type').addEventListener('keydown', onkey);
+for (const x of [screen_, $('type')]) { x.addEventListener('keydown', onkey); x.addEventListener('keyup', offkey); x.addEventListener('blur', rest); }
 // input methods work on a word in this field, which nobody sees; it lies where the caret is, and their lists open there
 $('type').addEventListener('compositionstart', () => { half = true; send({ t: 'compose', s: '' }); });
 $('type').addEventListener('compositionupdate', e => { if (half) send({ t: 'compose', s: e.data }); });

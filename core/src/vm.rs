@@ -318,6 +318,8 @@ pub trait Host {
     fn way(&mut self, _n: u32) -> String { String::new() }
     /// The device was turned: from the next picture on it is so big.
     fn turned(&mut self, _w: i32, _h: i32) {}
+    /// This app is in front from now on, with what it calls its version. `own`: somebody is still making it (android:debuggable), and its name is nobody's business.
+    fn runs(&mut self, _app: &str, _version: &str, _own: bool) {}
     /// What the memory is made of, as far as this side can tell: some words for the log
     fn parts(&self) -> String { String::new() }
     /// How many pages somebody had to come back for so far, and how long that took altogether (ns); it takes no time to ask

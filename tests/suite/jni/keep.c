@@ -15,3 +15,7 @@ int Java_id_tinydroid_suite_Native_givenBack(void *env, void *cls, void *queue) 
     }
     return n;
 }
+
+// In Android 11 the manager of assets begins with a mutex, and some libraries take it themselves. 0 if it is free, else what the system says (16: somebody has it).
+void *AAssetManager_fromJava(void *, void *); int pthread_mutex_trylock(void *), pthread_mutex_unlock(void *);
+int Java_id_tinydroid_suite_Native_lockAssets(void *env, void *cls, void *assets) { void *m = AAssetManager_fromJava(env, assets); int r = pthread_mutex_trylock(m); return r ? r : pthread_mutex_unlock(m); }
