@@ -464,7 +464,7 @@ fn run(mut o: Opt, raw: Vec<String>) -> Result<(), String> {
     web::home(&o.data, o.cfg.locale.split(',').next().unwrap_or(""), if o.cfg.net { o.proxy.as_deref() } else { Some("") });
     let t0 = std::time::Instant::now() - std::time::Duration::from_secs_f64(o.age);
     let sound = std::rc::Rc::new(std::cell::RefCell::new(Sound::default()));
-    let page = match o.serve { Some(p) => Some(match o.fds.as_deref().and_then(|s| serve::Serve::resume(s, &o.serve_token)) { Some(w) => w, None => { println!("http://localhost:{p}/{}", if o.serve_token.is_empty() { String::new() } else { format!("?token=<redacted>", o.serve_token) }); serve::Serve::new(p, &o.serve_token)? } }), None => None };
+    let page = match o.serve { Some(p) => Some(match o.fds.as_deref().and_then(|s| serve::Serve::resume(s, &o.serve_token)) { Some(w) => w, None => { println!("http://localhost:{p}/{}", if o.serve_token.is_empty() { String::new() } else { format!("?token={}", o.serve_token) }); serve::Serve::new(p, &o.serve_token)? } }), None => None };
     let page = page.map(|mut w| -> std::rc::Rc<std::cell::RefCell<dyn serve::Front>> { w.data = o.data.clone(); w.size = (o.cfg.w, o.cfg.h); std::rc::Rc::new(std::cell::RefCell::new(w)) });
     #[cfg(target_os = "linux")]
     let page = page.or(screen.map(|s| -> std::rc::Rc<std::cell::RefCell<dyn serve::Front>> { std::rc::Rc::new(std::cell::RefCell::new(s.0)) }));
