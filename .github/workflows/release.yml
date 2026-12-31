@@ -31,6 +31,12 @@ jobs:
       # the key for the statistics (docs/privacy.md); a fork has none, and its packages neither say nor send anything
       - run: bash tools/release.sh out
         env: { TINYDROID_STATS: "${{ secrets.TINYDROID_STATS }}" }
+      - name: what people get does not start here, because this computer is a virtual one
+        run: mkdir try; tar -C try -xf out/tinydroid-$TAG-linux-x86_64.tar.xz; r=0; timeout 60 try/*/tinydroid --serve 0 || r=$?; [ $r = 3 ]
+      # so the check on Windows gets the same program with the feature that lets it start on GitHub (host/Cargo.toml), and nobody else does
+      - run: TINYDROID_OWN=$PWD/target/own.zip cargo zigbuild --release -p tinydroid --no-default-features --features github --target x86_64-pc-windows-gnu
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: for-the-check, path: target/x86_64-pc-windows-gnu/release/tinydroid.exe, retention-days: 1, if-no-files-found: error }
       - name: a draft that nobody sees yet
         run: |
           notes=docs/releases/$TAG.md; [ -f "$notes" ] || { notes=$RUNNER_TEMP/notes; echo "Tinydroid ${TAG#v}" > "$notes"; }
@@ -39,7 +45,7 @@ jobs:
   windows:
     needs: packages
     uses: ./.github/workflows/windows.yml
-    with: { tag: '${{ needs.packages.outputs.tag }}' }
+    with: { tag: '${{ needs.packages.outputs.tag }}', program: for-the-check }
 
   publish:
     needs: [packages, windows]

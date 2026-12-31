@@ -1,7 +1,8 @@
 TINYDROID FOR WINDOWS
 (Bahasa Indonesia: lihat bagian kedua.)
 
-Requires 64-bit Windows 10 (1803) or newer.
+Requires 64-bit Windows 10 (1803) or newer on a real computer: Tinydroid does
+not start in a virtual machine, an emulator or a container.
 
 Getting started
 1. Unpack the whole ZIP into one folder. Do not run it from inside the ZIP.
@@ -59,7 +60,8 @@ has no connection with Google.
 
 TINYDROID UNTUK WINDOWS
 
-Memerlukan Windows 10 (1803) atau yang lebih baru, 64-bit.
+Memerlukan Windows 10 (1803) atau yang lebih baru, 64-bit, di komputer asli:
+Tinydroid tidak berjalan di mesin virtual, emulator, atau kontainer.
 
 Memulai
 1. Ekstrak seluruh isi ZIP ke satu folder. Jangan dijalankan dari dalam ZIP.

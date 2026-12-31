@@ -1,5 +1,5 @@
 #!/bin/bash
-# tv.sh <tinydroid binary> <image>: a device that was started as a television (--tv), as an app sees it that has a page for phones and one for televisions, and one that only has the latter. And the home screen, for somebody who has no mouse.
+# tv.sh <tinydroid binary> <image>: a device that was started as a television (--tv), as an app sees it that has a page for phones and one for televisions, and one that only has the latter. And the home screen, for somebody who has no mouse, and for a finger or a wheel.
 B=$(realpath "$1"); I=$(realpath "$2"); cd "$(dirname "$0")/.."; T=$(mktemp -d); N=0; F=0
 ok() { if eval "$2"; then N=$((N + 1)); else F=$((F + 1)); echo "FAILED: $1"; grep -aE ' tv: |unknown option|no launcher' $T/log | tail -8 | cut -c1-200; fi; }
 sed 's/<activity android:name=".Phone">.*//; s/"Both"/"Only"/; s/package="id.tinydroid.tv"/package="id.tinydroid.only"/; s/android:name=".Tv"/android:name="id.tinydroid.tv.Tv"/' tests/tv/AndroidManifest.xml > $T/only.xml
@@ -27,6 +27,11 @@ run id.tinydroid.tv ""
 ok "and afterwards it is a phone again, whatever was left open on the television" "has 'page: Phone mode 1 1 '"
 keys "key 22; key 66; until id.tinydroid.tv 10000; wait 700"
 ok "on the home screen of a phone the first arrow shows where one is, and Enter opens that" "[ \"\$(pages)\" = tv ]"
+keys "tap 108 720; until id.tinydroid.tv 10000; wait 700"
+ok "a finger opens what it taps on" "[ \"\$(pages)\" = tv ]"
+# (a wheel is a finger that moves, and with so few apps there is nothing to scroll)
+keys "swipe 108 760 108 680 200; wait 2500"
+ok "one that moves opens nothing, although it comes up on the same app" "[ -z \"\$(pages)\" ]"
 keys "key 22; key 20; key 19; key 22; key 22; key 66; until id.tinydroid.only 10000; wait 700" --tv
 ok "on that of a television the arrows go to another app, by way of the shorter last row" "[ \"\$(pages)\" = only ]"
 keys "hold 66 900; wait 500; key 4; wait 300; key 66; until id.tinydroid.tv 10000; wait 700" --tv

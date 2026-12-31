@@ -8,6 +8,7 @@ All pages of this site exist as markdown: add `.md` to the address of a page. [l
 
 - **Only the app under development.** `input`, `uiautomator`, `monkey` and the script commands `tap`, `text`, `key` and `views` work in debuggable apps, which is what Gradle's `debug` build makes. In a released app they end with an error. That is on purpose and part of the source code. Do not look for a way around it. Tell your user instead.
 - **One device per computer.** A second start on Linux ends with code 3. Use the device that is there. To run tests on many devices at once, use the official emulator or a test lab.
+- **Only on a real computer.** In a virtual machine, an emulator or a container it says why it does not start, and ends with code 3 as well. The sandboxes in which most cloud agents work are among them. Do not look for a way around it. Tell your user instead.
 - **No botting, no mass account creation, no cheating.** Tinydroid must not be used for any of that.
 - **No Google services and no root.** An app that needs Google Play Services finds none here. Test that part somewhere else.
 - **License.** Free for personal use and for developers who work alone, also for apps that they sell. If your user works for a company, it needs a [paid license](https://github.com/zhinea/tinydroid#license). Say so before you download it.
@@ -125,6 +126,6 @@ A block for the `AGENTS.md` of an app project, if your user wants one:
     - Connect: adb connect localhost:5555, then ANDROID_SERIAL=localhost:5555
     - Install and open: adb install -r APK, then adb shell am start -W -n PACKAGE/.ACTIVITY
     - Log: adb logcat -d -t 200. Screen: adb exec-out screencap -p > screen.png
-    - Only debuggable builds can be tapped and read. One device per computer.
+    - Only debuggable builds can be tapped and read. One device per computer, and none in a virtual machine or a container.
     - The computer is 10.0.2.2 in the app.
     - Reference: https://github.com/zhinea/tinydroid/blob/main/docs/usage.md#developing-with-adb

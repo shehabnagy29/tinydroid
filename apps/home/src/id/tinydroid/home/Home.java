@@ -20,7 +20,7 @@ import static tinydroid.Sys.tr;
 
 /** The home screen: a clock, what the whole system costs, and the apps. */
 public class Home extends Activity {
-    static final int LIMIT = 50;
+    static final int LIMIT = Apps.budget();
     final Handler h = new Handler(Looper.getMainLooper());
     final List<Apps.App> apps = new ArrayList<>();
     final Map<String, Bitmap> icons = new HashMap<>();
@@ -176,6 +176,8 @@ public class Home extends Activity {
         final Paint p = new Paint(3), t = new Paint(1), s = new Paint(1);
         final Rect src = new Rect(); final RectF dst = new RectF();
         final int H = dp(100); int down = -1;
+        /** Where a finger came down */
+        float fx, fy;
         /** Where the keys are. Only somebody who uses them sees the frame around it. */
         int at;
         final Runnable hold = new Runnable() { public void run() { if (down >= 0 && down < apps.size()) { int k = down; down = -1; invalidate(); menu(apps.get(k)); } } };
@@ -247,7 +249,9 @@ public class Home extends Activity {
         @Override public boolean onTouchEvent(MotionEvent e) {
             int i = (int) (e.getY() / H) * 4 + Math.min(3, (int) ((back() ? getWidth() - 1 - e.getX() : e.getX()) * 4 / getWidth()));
             switch (e.getAction()) {
-                case MotionEvent.ACTION_DOWN: down = i < count() ? i : -1; h.postDelayed(hold, ViewConfiguration.getLongPressTimeout()); invalidate(); return true;
+                case MotionEvent.ACTION_DOWN: down = i < count() ? i : -1; fx = e.getX(); fy = e.getY(); h.postDelayed(hold, ViewConfiguration.getLongPressTimeout()); invalidate(); return true;
+                // One that moves is no tap. A list that scrolls takes it away from here, but with few apps nothing does, and the wheel of a mouse is a finger that moves (tinydroid.Wm).
+                case MotionEvent.ACTION_MOVE: if (down >= 0 && Math.hypot(e.getX() - fx, e.getY() - fy) > ViewConfiguration.get(getContext()).getScaledTouchSlop()) { h.removeCallbacks(hold); down = -1; invalidate(); } return true;
                 case MotionEvent.ACTION_UP: h.removeCallbacks(hold); if (down == i && i >= 0) go(i); down = -1; invalidate(); return true;
                 case MotionEvent.ACTION_CANCEL: h.removeCallbacks(hold); down = -1; invalidate(); return true;
             }

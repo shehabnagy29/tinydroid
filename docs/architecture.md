@@ -315,6 +315,8 @@ There is no database of packages: `Pm.java` reads manifests straight from the AP
 
 `Installer.java` serves `PackageInstaller` sessions. What an app hands in is checked (complete, signature, processor, version), then `Install.java` asks the user. An app hears the truth about who has installed it.
 
+`Queries.java` has the rules of Android 11 about which other apps an app sees. `Pm.sees` is the one place that decides. The manifest of the app is read when it asks about others for the first time, or when one comes or goes, and those of the others only if it asks for what they open or for their providers; nothing of that is written down.
+
 When several activities take an intent equally well, `Pm.resolveIntent` answers with `ResolverActivity`, and `Atm` shows the sheet of `Share.java`.
 
 ### Work for later, accounts, permissions
@@ -378,6 +380,7 @@ It is the shell of a phone that somebody has bought: no root, and `run-as` only 
 Tinydroid is for one person at a window and for developing apps. Some limits belong to that. They are part of the code, and no option, file, variable or build profile changes them:
 
 - One device per computer (`host/src/one.rs`). A second start brings the first one to the front or ends with a message, whichever user, folder or copy of the program it comes from.
+- A real computer (`host/src/real.rs`). From a virtual machine or a container no program can see what else runs on the computer, so no device starts there. Tinydroid does not look for names, because a virtual machine can have any. It asks for what only a computer has: a thermometer in the processor, and parts that somebody sells.
 - What a program does to an app (taps, keys, text, a random monkey, reading its views) works only while the app in front is debuggable or belongs to Tinydroid (`core/src/robot.rs`). This holds for adb and for scripts in the same way.
 - Keys that stand for fingers (`core/src/keymap.rs`) do so for the keyboard of whoever sits at the window. One press is one finger, and nothing there repeats or waits. What a program sends does not come through there.
 - No root, and no data of other apps through adb, unless they are debuggable.

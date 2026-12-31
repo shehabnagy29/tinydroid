@@ -95,7 +95,7 @@ impl Client {
             self.out.extend(format!("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {k}\r\n\r\n").bytes());
             self.up = true;
         } else {
-            let (st, b) = if local && token_ok(target, token) && (target == "/" || target.starts_with("/?")) && q.starts_with("GET ") { ("200 OK", lang::page(include_str!("serve.html"))) } else { ("404 Not Found", String::new()) };
+            let (st, b) = if local && token_ok(target, token) && (target == "/" || target.starts_with("/?")) && q.starts_with("GET ") { ("200 OK", lang::page(include_str!("serve.html")).replace("/* gamepad */", include_str!("../../web/www/gamepad.js"))) } else { ("404 Not Found", String::new()) };
             self.out.extend(format!("HTTP/1.1 {st}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nCache-Control: no-store\r\n\r\n{b}", b.len()).bytes());
         }
         true
@@ -109,7 +109,8 @@ impl Client {
             // nobody writes that much: rather the connection ends than the memory
             if n > (MOST - self.long.1.len()) as u64 { return Some((8, vec![])); }
             let n = n as usize;
-            if b[1] & 128 == 0 || b.len() < h + 4 + n { return None; }
+            if b[1] & 128 == 0 { return Some((8, vec![])); } // a frame without a mask can never be read; end it as a close does, so held keys are released
+            if b.len() < h + 4 + n { return None; }
             let k: [u8; 4] = b[h..h + 4].try_into().unwrap();
             let (op, last) = (b[0] & 15, b[0] & 128 != 0);
             let d: Vec<u8> = b[h + 4..h + 4 + n].iter().enumerate().map(|(i, x)| x ^ k[i % 4]).collect();
@@ -159,7 +160,12 @@ impl Serve {
     pub fn new(port: u16, token: &str) -> Result<Serve, String> { let l = TcpListener::bind((Ipv4Addr::LOCALHOST, port)).map_err(|e| format!("port {port}: {e}"))?; let _ = l.set_nonblocking(true); Ok(Serve { l, c: None, data: String::new(), open: None, size: (0, 0), token: token.into() }) }
     pub fn resume(s: &str, token: &str) -> Option<Serve> { let v: Vec<&str> = s.split(',').collect(); unsafe { let l: TcpListener = back(v.first()?)?; let _ = l.set_nonblocking(true); crate::os::sock::alone(raw(&l)); Some(Serve { data: String::new(), open: None, size: (0, 0), token: token.into(), l, c: v.get(1).and_then(|f| back(f)).map(|f| { crate::os::sock::alone(raw(&f)); let mut c = Client::new(f, true); c.sound = v.get(2) == Some(&"1"); c }) }) } }
     /// The page is gone, or another one takes its place: nobody says any more that a key comes up there.
-    fn part(&mut self, m: &mut Machine) { for k in self.c.take().map_or(vec![], |c| c.held) { m.key(1, k, 0); } }
+    fn part(&mut self, m: &mut Machine) {
+        if let Some(c) = self.c.take() {
+            for k in c.held { m.key(1, k, 0); }
+            m.key(1, tinydroid_core::keymap::PAD.end, 0); // a swipe can outlast the button
+        }
+    }
 }
 impl Front for Serve {
     /// Descriptors for `resume`, which keep the window connected over the change to another app.
@@ -195,6 +201,7 @@ impl Front for Serve {
         let mut ok = c.flow();
         while let Some((op, d)) = c.next() {
             if op == 8 { ok = false; break; }
+            if op == 9 { c.send(10, &d); continue; }
             if op == 2 {
                 // a piece of a file; the page sends the next one when this one is written
                 if let Some(g) = &mut c.gift { if d.len() as u64 <= g.left && g.f.write_all(&d).is_ok() { g.left -= d.len() as u64; } }
@@ -207,7 +214,7 @@ impl Front for Serve {
             match (w[0], v.len()) {
                 ("file", _) => { let (n, name) = w.get(1).and_then(|x| x.split_once(' ')).unwrap_or(("", "")); c.gift = n.parse().ok().and_then(|n| Gift::new(&self.data, n, name)); }
                 ("done", _) => { let r = c.gift.take().and_then(|g| g.done()); match r { Some((n, true)) => self.open = Some(format!("/data/app/{n}")), r => { tinydroid_core::fw::sysui::toast(&mut m.vm, &r.map_or(tr!("The file can't be copied").into(), |x| tr!("Copied to Downloads: {0}", x.0)), 5000); } } }
-                ("ok", _) => c.busy = c.busy.saturating_sub(1), ("sound", _) => c.sound = true, ("turn", _) => m.turn(""), ("meter", _) => m.tell("Ltinydroid/Prefs;", "meter(Ljava/lang/String;)V", ""), ("fps", 1) => m.fps(v[0] as u32), ("t", 3) => m.touch(v[0] as i32, v[1], v[2]), ("w", 5) => m.wheel(v[0], v[1], v[2], v[3], v[4] != 0.), ("k", 3) => { let k = v[1] as i32; c.held.retain(|h| *h != k); if v[0] == 0. { c.held.push(k); } m.key(v[0] as i32, k, v[2] as i32); } ("x", _) => m.text(w.get(1).unwrap_or(&"")), ("c", _) => m.compose(w.get(1).unwrap_or(&"")), _ => {} }
+                ("ok", _) => c.busy = c.busy.saturating_sub(1), ("sound", _) => c.sound = true, ("turn", _) => m.turn(""), ("meter", _) => m.tell("Ltinydroid/Prefs;", "meter(Ljava/lang/String;)V", ""), ("fps", 1) => m.fps(v[0] as u32), ("t", 3) => m.touch(v[0] as i32, v[1], v[2]), ("w", 5) => m.wheel(v[0], v[1], v[2], v[3], v[4] != 0.), ("k", 3) => { let k = v[1] as i32; if !tinydroid_core::keymap::PAD.contains(&k) { c.held.retain(|h| *h != k); if v[0] == 0. { c.held.push(k); } } m.key(v[0] as i32, k, v[2] as i32); } ("x", _) => m.text(w.get(1).unwrap_or(&"")), ("c", _) => m.compose(w.get(1).unwrap_or(&"")), _ => {} }
         }
         if !ok { self.part(m); }
     }
@@ -288,6 +295,24 @@ mod tests {
         assert_eq!(c.next(), Some((1, b"x one two three".to_vec())));
         assert_eq!(c.next(), Some((2, b"z".to_vec())));
         assert_eq!(c.next(), None);
+    }
+    #[test]
+    fn ping_and_pong() {
+        let mut c = client();
+        c.inp = piece(9, true, b"abc");
+        let (op, d) = c.next().unwrap();
+        assert_eq!((op, d.as_slice()), (9, b"abc".as_slice()));
+        c.send(10, &d);
+        assert_eq!(c.out, [0x8a, 3, b'a', b'b', b'c']);
+    }
+    #[test]
+    fn frame_without_mask() {
+        let mut c = client();
+        // complete, and not all of it there yet: both end the connection
+        c.inp = vec![0x81, 3, b'a', b'b', b'c', 0];
+        assert_eq!(c.next(), Some((8, vec![])));
+        c.inp = vec![0x81, 10, b'a', b'b', b'c', b'd'];
+        assert_eq!(c.next(), Some((8, vec![])));
     }
     #[test]
     fn too_long() {

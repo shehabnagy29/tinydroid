@@ -146,6 +146,7 @@ adb logcat</code></pre></div>
         <p class="lead">Tinydroid must not be used for botting, mass account creation, cheating or any other kind of abuse. It is for trying and developing apps, and these limits are part of the source code, not a setting:</p>
         <ul>
           <li>A computer runs one Tinydroid. Starting it again shows the window that is already open, or says on Linux that it is running.</li>
+          <li>It runs on the computer itself, not in a virtual machine, an emulator or a container such as Docker.</li>
           <li><code>adb</code> and scripts can tap, type and read the views only in apps that you are developing.</li>
           <li>It has no replacement for Google's services and no root, and it says honestly that it is Tinydroid. Apps that insist on a certified phone will not run.</li>
         </ul>

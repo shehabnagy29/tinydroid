@@ -18,7 +18,7 @@ Nothing here has a date.
 | Notifications outside of the window of their app: on the home screen, or on the desktop of the computer | `java/tinydroid/Notes.java`, `Shade.java` |
 | Alarms and jobs run only while their app is open, because one app is alive at a time | `java/tinydroid/Misc.java`, `Jobs.java` |
 | Services that a manifest puts into a second process are not started | `java/tinydroid/Am.java` |
-| `<queries>` in a manifest is not looked at: an app for Android 11 without `QUERY_ALL_PACKAGES` does not see the others | `sees` in `java/tinydroid/Pm.java` |
+| Of the other apps that an app sees, a search finds only the main activities, not what else takes an intent, and no providers | `others` in `java/tinydroid/Pm.java` |
 | Debugger (JDWP) | `core/src/adb/`, `core/src/interp.rs` |
 | Camera, microphone, location, sensors | `java/tinydroid/Services.java`, `core/src/fw/bits.rs` |
 | A decoder for AV1 and one for VP9; now only apps that bring their own can play these | `core/src/h265/` shows how one is built in |
@@ -59,7 +59,7 @@ In 25 modules of the CTS that need no hardware, 9,081 of about 9,735 tests passe
 
 ## What will not come
 
-Google's services or something in their place, several devices on one computer, automation of released apps, root, and disguises. [usage.md](usage.md#what-tinydroid-does-not-do-and-why) says why.
+Google's services or something in their place, several devices on one computer, devices in virtual machines or containers, automation of released apps, root, and disguises. [usage.md](usage.md#what-tinydroid-does-not-do-and-why) says why.
 
 ## Reading
 

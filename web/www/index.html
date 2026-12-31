@@ -97,6 +97,7 @@ summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:
   </div>
 </main>
 
+<script src="gamepad.js"></script>
 <script>
 {
 const $ = i => document.getElementById(i), nf = new Intl.NumberFormat('en', { maximumFractionDigits: 1 });
@@ -150,7 +151,7 @@ w.onmessage = ({ data: d }) => {
   }
   else if (d.load) say('Loading ' + (d.what ? label(Object.keys(names).find(k => names[k] === d.what) || 'the app') : 'the system'), nf.format(d.load / 1e6) + ' of ' + nf.format(d.of / 1e6) + ' MB', d.load / d.of * 100);
   // (nobody writes in an app that begins)
-  else if (d.starting !== undefined) { event('typing 0'); app = d.starting; home = !app; drawn = false; since = performance.now(); if (!$('wait').hidden || app) say(home ? 'Starting' : 'Opening ' + label(app), ''); }
+  else if (d.starting !== undefined) { padInput.reset(); padInput.start(); event('typing 0'); app = d.starting; home = !app; drawn = false; since = performance.now(); if (!$('wait').hidden || app) say(home ? 'Starting' : 'Opening ' + label(app), ''); }
   else if (d.taken) say('Tinydroid is open in another tab', 'Close that tab, and this one starts.');
   else if (d.booted) say('It does not start', 'code ' + d.booted);
   else if (d.ready) { ready = true; window.ready = 1; }
@@ -183,6 +184,7 @@ screen_.addEventListener('wheel', e => {   // a wheel is a finger that drags; th
   const k = [1, 33, 400][e.deltaMode] || 1, far = d => -Math.max(-120, Math.min(120, d * k)) * 1.4;
   send({ t: 'wheel', ...pos(e), dx: far(e.deltaX), dy: far(e.deltaY), notch: +((Math.abs(e.deltaY) + Math.abs(e.deltaX)) * k >= 50) });
 }, { passive: false });
+const padInput = gamepad(screen_, (a, code) => send({ t: 'key', a, code, meta: 0 }));
 const key = (c, m) => { send({ t: 'key', a: 0, code: c, meta: m }); send({ t: 'key', a: 1, code: c, meta: m }); };
 for (const b of document.querySelectorAll('[data-k]')) b.onclick = () => key(+b.dataset.k);
 const K = { Backspace: 67, Enter: 66, Tab: 61, Escape: 4, ArrowUp: 19, ArrowDown: 20, ArrowLeft: 21, ArrowRight: 22, Delete: 112, Home: 122, End: 123, PageUp: 92, PageDown: 93 };

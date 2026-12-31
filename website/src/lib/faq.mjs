@@ -26,6 +26,11 @@ export const faq = [
     more: ['/docs/usage#one-device-per-computer', 'One device per computer'],
   },
   {
+    q: 'Does it run in Docker or a virtual machine?',
+    a: 'No. Tinydroid runs on the computer itself. In a virtual machine, an emulator or a container it says why it does not start, and ends. No program can see from in there what else runs on the computer, and a computer runs one Tinydroid.',
+    more: ['/docs/usage#one-device-per-computer', 'One device per computer'],
+  },
+  {
     q: 'Does it send anything?',
     a: 'Once a day the packages report how well Tinydroid ran, which apps crashed, and what kind of computer it runs on. The home screen says so before anything is sent, and you can turn it off. If you build Tinydroid yourself, it sends nothing.',
     more: ['/docs/privacy', 'Every field that is sent'],

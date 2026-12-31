@@ -69,6 +69,7 @@ The details are in [an architecture document](docs/architecture.md).
 Tinydroid is made for trying and developing apps, so it cannot be used to run a farm of phones. This is part of the source code, not a setting:
 
 - A computer runs one Tinydroid. Starting it again shows the window that is already open.
+- It runs on the computer itself. In a virtual machine, an emulator or a container such as Docker it does not start.
 - `adb` and scripts can tap, type and read the views only in apps that you are developing (debuggable ones).
 - It has no replacement for Google's services, no root, and says honestly that it is Tinydroid. Apps that insist on a certified phone will not run.
 

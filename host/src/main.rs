@@ -21,6 +21,7 @@ mod fonts;
 mod link;
 mod net;
 mod one;
+mod real;
 #[cfg(unix)]
 #[path = "unix/mod.rs"]
 mod os;
@@ -970,6 +971,9 @@ fn window_first(o: &mut Opt) -> Result<(), String> {
 }
 /// Where the rest of it can be read. (Without the heap: `farewell`)
 fn details() -> &'static str { tr!("The details are in the storage folder, in the file tinydroid.log.") }
+/// Has an app ended in the library with which Google Play protects apps against changes? It checks them from a second process, which there is none here
+/// (docs/architecture.md, `fork`). We do not get around it, but whoever reads an address of memory takes it for a mistake of ours.
+fn guarded(why: &str) -> bool { why.contains("native code stopped: ") && why.contains(", pc libpairipcore.so+") }
 /// An app has crashed (which, why; without a reason it did not answer any more and opens again): its process ends in a moment, so the next one, which is the home screen, tells the user.
 fn fell(m: &mut Machine, what: Option<(&str, &str)>) {
     if let Some((app, why)) = what {
@@ -981,8 +985,10 @@ fn fell(m: &mut Machine, what: Option<(&str, &str)>) {
         let n = if n.is_empty() { tr!("The home screen") } else { n };
         // (core/src/a64/proc.rs; everything else is an exception of Java, in English on every phone)
         let why = why.strip_prefix("it closed itself, code ").map_or(why.into(), |c| tr!("it closed itself (code {0})", c));
-        let t = if why.is_empty() { tr!("{0} didn't respond and was opened again.", n) } else { tr!("{0} has stopped: {1}.", n, why.chars().take(140).collect::<String>().replace('\0', "")) };
-        std::env::set_var(SAY, format!("9000 {t} {}", details()));
+        let t = if guarded(&why) { tr!("{0} can't run here: it is protected by Google Play, and that protection does not work in Tinydroid.", n) }
+            else if why.is_empty() { tr!("{0} didn't respond and was opened again.", n) + " " + &details() }
+            else { tr!("{0} has stopped: {1}.", n, why.chars().take(140).collect::<String>().replace('\0', "")) + " " + &details() };
+        std::env::set_var(SAY, format!("9000 {t}"));
     } else if let Ok(t) = std::env::var(SAY) { std::env::remove_var(SAY); if let Some((ms, t)) = t.split_once(' ') { tinydroid_core::fw::sysui::toast(&mut m.vm, t, ms.parse().unwrap_or(0)); } }
 }
 #[cfg(windows)]
@@ -1091,4 +1097,14 @@ fn window(o: Opt, mut m: Machine, guest: String, t0: std::time::Instant, sound: 
         let d = talk.as_mut().map_or(d, |t| d.min(t.pump(&mut m)));
         m.rest(d).min(if close.is_some() { 20_000_000 } else { 1_000_000_000 })
     })
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn protected_by_google_play() {
+        assert!(super::guarded("java.lang.InternalError: native code stopped: SIGSEGV at 0x724e5ccbad391dc, pc libpairipcore.so+0x42c2c at com.pairip.VMRunner.invoke(VMRunner.java:69)"));
+        // the same app can fall for other reasons, and those are to be read
+        for s in ["", "java.lang.InternalError: native code stopped: SIGSEGV at 0x0, pc libctr-jni.so+0x10", "java.lang.UnsatisfiedLinkError: dlopen failed: library \"libpairipcore.so\" not found"] { assert!(!super::guarded(s), "{s}"); }
+    }
 }

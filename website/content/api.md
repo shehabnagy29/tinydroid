@@ -76,7 +76,7 @@ A development build knows a few more options for tests, among them `--trace`. [B
 | `0` | The program has ended, or a script has run to its end. |
 | `1` | It could not start, or a command of a script failed. The error output says why. |
 | `2` | An option that does not exist, a value that does not fit, or an APK that is not there. |
-| `3` | Tinydroid is already running on this computer, or it cannot make sure that it is the only one. |
+| `3` | Tinydroid is already running on this computer, or it cannot make sure that it is the only one. Or this is no real computer but a virtual machine, an emulator or a container. |
 
 An app that crashes does not change the code of a script. Look for `Crash(` in what the script prints.
 
